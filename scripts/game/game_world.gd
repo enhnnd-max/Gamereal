@@ -6,13 +6,13 @@ extends Node3D
 
 const Island := preload("res://scripts/game/island.gd")
 const WALK_SPEED := 3.4
-const CAM_HEIGHT := 0.8
+const CAM_HEIGHT := 0.42 # point visé : place les pieds un peu sous le milieu de l'écran
 ## Les trois vues d'Animal Crossing : ciel, normale, plongeante.
 ## pitch : hauteur de la caméra autour du personnage ; tilt : redresse le regard vers le ciel.
 const VIEWS: Array[Dictionary] = [
-	{"pitch": 0.10, "distance": 10.0, "tilt": 0.24, "fov": 40.0},
-	{"pitch": 0.65, "distance": 13.0, "tilt": 0.0, "fov": 28.0},
-	{"pitch": 0.98, "distance": 15.0, "tilt": 0.0, "fov": 28.0},
+	{"pitch": 0.12, "distance": 8.0, "tilt": 0.22, "fov": 40.0},
+	{"pitch": 0.55, "distance": 8.9, "tilt": 0.0, "fov": 28.0},
+	{"pitch": 0.90, "distance": 10.5, "tilt": 0.0, "fov": 28.0},
 ]
 const DEFAULT_VIEW := 1
 const SWIPE_STEP := 110.0 # pixels à glisser pour changer de vue

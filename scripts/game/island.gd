@@ -11,7 +11,7 @@ const WATER_Y := -0.28
 const WATERLINE := 1.47 # distance entre le bord extérieur du sable et la ligne d'eau
 const SHORE_MARGIN := 1.6 # le joueur s'arrête juste avant d'entrer dans l'eau
 const SEGMENTS := 128
-const CURVE := 0.004 # courbure « rondin » façon Animal Crossing
+const CURVE := 0.014 # courbure « rondin » façon Animal Crossing
 const SEA_SIZE := 240.0
 
 const FLAT_SHADER := """

@@ -16,13 +16,23 @@ func _ready() -> void:
 
 
 func start_island_ambience() -> void:
-	_start_loop("wind", "res://assets/audio/wind.wav", -25.0)
-	_start_loop("sea", "res://assets/audio/sea.wav", -23.0)
+	_start_loop("wind", "res://assets/audio/wind.wav", -18.0)
+	_start_loop("sea", "res://assets/audio/sea.wav", -30.0)
 
 
 func stop_island_ambience() -> void:
 	for player in _ambient_players.values():
 		(player as AudioStreamPlayer).stop()
+
+
+## La mer porte davantage près du rivage et devient presque imperceptible au centre.
+func update_island_ambience(player_position: Vector3) -> void:
+	var sea: AudioStreamPlayer = _ambient_players.get("sea")
+	if sea == null:
+		return
+	var island_distance := Vector2(player_position.x, player_position.z).length()
+	var shore := clampf((island_distance - 6.0) / 11.0, 0.0, 1.0)
+	sea.volume_db = lerpf(-32.0, -19.0, shore)
 
 
 func play_click() -> void:

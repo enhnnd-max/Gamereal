@@ -60,6 +60,7 @@ func _ready() -> void:
 	var audio := get_node_or_null("/root/AudioManager")
 	if audio != null:
 		audio.start_island_ambience()
+		audio.update_island_ambience(_player.position)
 
 
 func _build_world() -> void:
@@ -363,6 +364,9 @@ func _process(delta: float) -> void:
 	_model.walk_amount = _walk
 	_update_camera(delta)
 	_update_interaction()
+	var audio := get_node_or_null("/root/AudioManager")
+	if audio != null:
+		audio.update_island_ambience(_player.position)
 
 
 func _update_camera(delta: float) -> void:

@@ -122,6 +122,7 @@ func _build_ui(player_name: String) -> void:
 	add_child(layer)
 	var root := Control.new()
 	root.theme = UIFactory.get_theme()
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.add_child(root)
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_ui_root = root

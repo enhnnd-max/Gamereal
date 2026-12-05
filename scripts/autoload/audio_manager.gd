@@ -16,7 +16,6 @@ func _ready() -> void:
 
 
 func start_island_ambience() -> void:
-	_start_loop("wind", "res://assets/audio/wind.wav", -18.0)
 	_start_loop("sea", "res://assets/audio/sea.wav", -30.0)
 
 

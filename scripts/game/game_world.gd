@@ -29,6 +29,7 @@ var _ui_root: Control
 var _inventory_button: Button
 var _inventory_bubble: Control
 var _inventory_slot: Button
+var _inventory_count: Label
 var _use_menu: PanelContainer
 var _cam: Camera3D
 var _view := DEFAULT_VIEW
@@ -281,6 +282,18 @@ func _make_inventory_slot() -> Button:
 	shell_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	slot.add_child(shell_icon)
 	shell_icon.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 14)
+	_inventory_count = UIFactory.make_label("", 24, UIFactory.TEXT, "display")
+	_inventory_count.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_inventory_count.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_inventory_count.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_inventory_count.add_theme_color_override("font_outline_color", Color.WHITE)
+	_inventory_count.add_theme_constant_override("outline_size", 6)
+	slot.add_child(_inventory_count)
+	_inventory_count.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	_inventory_count.offset_left = -38.0
+	_inventory_count.offset_top = 4.0
+	_inventory_count.offset_right = -7.0
+	_inventory_count.offset_bottom = 34.0
 	slot.pressed.connect(_toggle_use_menu)
 	return slot
 
@@ -292,6 +305,8 @@ func _refresh_inventory(shell_count: int) -> void:
 	_inventory_slot.disabled = shell_count <= 0
 	var icon := _inventory_slot.get_child(0) as Control
 	icon.visible = shell_count > 0
+	_inventory_count.text = str(shell_count) if shell_count > 0 else ""
+	_inventory_count.visible = shell_count > 0
 	var empty_style := StyleBoxFlat.new()
 	empty_style.bg_color = Color("#E9E4D1")
 	empty_style.set_corner_radius_all(34)

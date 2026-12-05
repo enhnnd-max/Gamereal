@@ -7,9 +7,13 @@ extends Node3D
 const Island := preload("res://scripts/game/island.gd")
 const WALK_SPEED := 3.4
 const CAM_HEIGHT := 0.8
-const CAM_FOV := 40.0
-## Vues de la caméra, de la plus basse (horizon) à la plus haute : (inclinaison, distance).
-const VIEWS: Array[Vector2] = [Vector2(0.22, 7.5), Vector2(0.62, 9.0), Vector2(0.95, 10.5)]
+## Les trois vues d'Animal Crossing : ciel, normale, plongeante.
+## pitch : hauteur de la caméra autour du personnage ; tilt : redresse le regard vers le ciel.
+const VIEWS: Array[Dictionary] = [
+	{"pitch": 0.10, "distance": 10.0, "tilt": 0.24, "fov": 40.0},
+	{"pitch": 0.65, "distance": 13.0, "tilt": 0.0, "fov": 28.0},
+	{"pitch": 0.98, "distance": 15.0, "tilt": 0.0, "fov": 28.0},
+]
 const DEFAULT_VIEW := 1
 const SWIPE_STEP := 110.0 # pixels à glisser pour changer de vue
 const DEADZONE := 0.12
@@ -22,8 +26,11 @@ var _back: Button
 var _cam: Camera3D
 var _view := DEFAULT_VIEW
 var _swipe := 0.0
-var _pitch := VIEWS[DEFAULT_VIEW].x
-var _distance := VIEWS[DEFAULT_VIEW].y
+var _pitch: float = VIEWS[DEFAULT_VIEW]["pitch"]
+var _distance: float = VIEWS[DEFAULT_VIEW]["distance"]
+var _tilt: float = VIEWS[DEFAULT_VIEW]["tilt"]
+var _fov: float = VIEWS[DEFAULT_VIEW]["fov"]
+var _island: Island
 var _walk := 0.0
 var _leaving := false
 
@@ -43,7 +50,7 @@ func _build_world() -> void:
 	sky_mat.sky_top_color = Color("#5FAEF0")
 	sky_mat.sky_horizon_color = Color("#D5ECFB")
 	sky_mat.ground_horizon_color = Color("#D5ECFB")
-	sky_mat.ground_bottom_color = Color("#2A8CC9")
+	sky_mat.ground_bottom_color = Color("#D5ECFB")
 	var sky := Sky.new()
 	sky.sky_material = sky_mat
 	var env := Environment.new()
@@ -67,7 +74,8 @@ func _build_world() -> void:
 	sun.directional_shadow_max_distance = 25.0
 	add_child(sun)
 
-	add_child(Island.new())
+	_island = Island.new()
+	add_child(_island)
 
 
 func _build_player(app: Dictionary) -> void:
@@ -81,7 +89,7 @@ func _build_player(app: Dictionary) -> void:
 	_cam_pivot.position = Vector3(0.0, CAM_HEIGHT, 0.0)
 	add_child(_cam_pivot)
 	_cam = Camera3D.new()
-	_cam.fov = CAM_FOV
+	_cam.fov = _fov
 	_cam.near = 0.1
 	_cam.far = 1500.0
 	_cam.position = Vector3(0.0, 0.0, _distance)
@@ -184,8 +192,14 @@ func _update_camera(delta: float) -> void:
 	var target := _player.position + Vector3(0.0, CAM_HEIGHT, 0.0)
 	_cam_pivot.position = _cam_pivot.position.lerp(target, 1.0 - exp(-10.0 * delta))
 	var k := 1.0 - exp(-6.0 * delta)
-	_pitch = lerpf(_pitch, VIEWS[_view].x, k)
-	_distance = lerpf(_distance, VIEWS[_view].y, k)
+	var view: Dictionary = VIEWS[_view]
+	_pitch = lerpf(_pitch, view["pitch"], k)
+	_distance = lerpf(_distance, view["distance"], k)
+	_tilt = lerpf(_tilt, view["tilt"], k)
+	_fov = lerpf(_fov, view["fov"], k)
+	_cam.rotation.x = _tilt
+	_cam.fov = _fov
+	_island.set_focus(_cam_pivot.position.z)
 	_cam_pivot.rotation = Vector3(-_pitch, 0.0, 0.0)
 	_cam.position.z = _distance
 

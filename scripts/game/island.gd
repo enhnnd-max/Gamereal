@@ -11,15 +11,39 @@ const WATER_Y := -0.28
 const WATERLINE := 1.47 # distance entre le bord extérieur du sable et la ligne d'eau
 const SHORE_MARGIN := 1.6 # le joueur s'arrête juste avant d'entrer dans l'eau
 const SEGMENTS := 128
+const CURVE := 0.004 # courbure « rondin » façon Animal Crossing
+const SEA_SIZE := 240.0
+
+const FLAT_SHADER := """
+shader_type spatial;
+render_mode cull_back, diffuse_lambert, specular_disabled;
+uniform vec3 color : source_color;
+uniform float focus_z = 0.0;
+uniform float curve = 0.0;
+varying vec3 wpos;
+void vertex() {
+	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	float dz = wpos.z - focus_z;
+	VERTEX.y -= curve * dz * dz;
+}
+void fragment() {
+	ALBEDO = color;
+	ROUGHNESS = 1.0;
+}
+"""
 
 const GRASS_SHADER := """
 shader_type spatial;
 render_mode cull_back, diffuse_lambert, specular_disabled;
 uniform vec3 color_a = vec3(0.27, 0.60, 0.23);
 uniform vec3 color_b = vec3(0.23, 0.54, 0.20);
+uniform float focus_z = 0.0;
+uniform float curve = 0.0;
 varying vec3 wpos;
 void vertex() {
 	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	float dz = wpos.z - focus_z;
+	VERTEX.y -= curve * dz * dz;
 }
 void fragment() {
 	// Motif de petits triangles.
@@ -40,9 +64,13 @@ uniform vec3 deep : source_color = vec3(0.16, 0.55, 0.79);
 uniform vec3 foam : source_color = vec3(0.96, 0.99, 1.0);
 uniform float radius;
 uniform float waterline;
+uniform float focus_z = 0.0;
+uniform float curve = 0.0;
 varying vec3 wpos;
 void vertex() {
 	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	float dz = wpos.z - focus_z;
+	VERTEX.y -= curve * dz * dz;
 }
 void fragment() {
 	float a = atan(wpos.z, wpos.x);
@@ -66,9 +94,28 @@ void fragment() {
 """
 
 
+var _materials: Array[ShaderMaterial] = []
+
+
 func _ready() -> void:
 	_build_land()
 	_build_water()
+
+
+## Centre de la courbure : la profondeur regardée par la caméra (celle du personnage).
+func set_focus(z: float) -> void:
+	for m in _materials:
+		m.set_shader_parameter("focus_z", z)
+
+
+func _material(code: String) -> ShaderMaterial:
+	var shader := Shader.new()
+	shader.code = code
+	var m := ShaderMaterial.new()
+	m.shader = shader
+	m.set_shader_parameter("curve", CURVE)
+	_materials.append(m)
+	return m
 
 
 ## Distance du centre au bord extérieur du sable dans la direction a.
@@ -97,45 +144,48 @@ static func clamp_to_shore(pos: Vector3) -> Vector3:
 
 
 func _build_land() -> void:
-	var grass := ShaderMaterial.new()
-	var shader := Shader.new()
-	shader.code = GRASS_SHADER
-	grass.shader = shader
+	var grass := _material(GRASS_SHADER)
 	# Chaque anneau est défini par (retrait depuis le bord extérieur, hauteur).
-	_add_band(Vector2(-1.0, 0.0), Vector2(BEACH, 0.0), grass)
-	_add_band(Vector2(BEACH, 0.0), Vector2(BEACH - LIP, LIP_Y), _flat_mat(Color("#5E9E3F")))
-	_add_band(Vector2(BEACH - LIP, LIP_Y), Vector2(0.0, RIM_Y), _flat_mat(Color("#F1DDA4")))
+	_add_band(Vector2(-1.0, 0.0), Vector2(BEACH, 0.0), grass, 24)
+	_add_band(Vector2(BEACH, 0.0), Vector2(BEACH - LIP, LIP_Y), _flat_mat(Color("#5E9E3F")), 1)
+	_add_band(Vector2(BEACH - LIP, LIP_Y), Vector2(0.0, RIM_Y), _flat_mat(Color("#F1DDA4")), 6)
 
 
-func _flat_mat(color: Color) -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	m.albedo_color = color
-	m.roughness = 1.0
-	m.metallic_specular = 0.0
+func _flat_mat(color: Color) -> ShaderMaterial:
+	var m := _material(FLAT_SHADER)
+	m.set_shader_parameter("color", color)
 	return m
 
 
-## Bande entre deux contours. Un retrait négatif désigne le centre de l'île.
-func _add_band(inner: Vector2, outer: Vector2, mat: Material) -> void:
+## Bande entre deux contours, découpée en anneaux pour pouvoir se courber.
+## Un retrait négatif désigne le centre de l'île.
+func _add_band(inner: Vector2, outer: Vector2, mat: Material, steps: int) -> void:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for i in SEGMENTS:
 		var a0 := TAU * i / SEGMENTS
 		var a1 := TAU * (i + 1) / SEGMENTS
-		var in0 := _ring_point(a0, inner)
-		var in1 := _ring_point(a1, inner)
-		var out0 := _ring_point(a0, outer)
-		var out1 := _ring_point(a1, outer)
-		var tris := [in0, out0, out1]
-		if inner.x >= 0.0:
-			tris.append_array([in0, out1, in1])
-		for p: Vector3 in tris:
-			st.set_normal(Vector3.UP)
-			st.add_vertex(p)
+		for j in steps:
+			var t0 := float(j) / steps
+			var t1 := float(j + 1) / steps
+			var in0 := _band_point(a0, inner, outer, t0)
+			var in1 := _band_point(a1, inner, outer, t0)
+			var out0 := _band_point(a0, inner, outer, t1)
+			var out1 := _band_point(a1, inner, outer, t1)
+			var tris := [in0, out0, out1]
+			if inner.x >= 0.0 or j > 0:
+				tris.append_array([in0, out1, in1])
+			for p: Vector3 in tris:
+				st.set_normal(Vector3.UP)
+				st.add_vertex(p)
 	var mi := MeshInstance3D.new()
 	mi.mesh = st.commit()
 	mi.material_override = mat
 	add_child(mi)
+
+
+func _band_point(a: float, inner: Vector2, outer: Vector2, t: float) -> Vector3:
+	return _ring_point(a, inner).lerp(_ring_point(a, outer), t)
 
 
 func _ring_point(a: float, ring: Vector2) -> Vector3:
@@ -146,15 +196,14 @@ func _ring_point(a: float, ring: Vector2) -> Vector3:
 
 
 func _build_water() -> void:
-	var shader := Shader.new()
-	shader.code = WATER_SHADER
-	var mat := ShaderMaterial.new()
-	mat.shader = shader
+	var mat := _material(WATER_SHADER)
 	mat.set_shader_parameter("radius", RADIUS)
 	mat.set_shader_parameter("waterline", WATERLINE)
 	# La mer est un grand plan opaque : le sable plus bas que WATER_Y est caché dessous.
 	var plane := PlaneMesh.new()
-	plane.size = Vector2(3000.0, 3000.0)
+	plane.size = Vector2(SEA_SIZE, SEA_SIZE)
+	plane.subdivide_width = 48
+	plane.subdivide_depth = 240
 	var water := MeshInstance3D.new()
 	water.mesh = plane
 	water.material_override = mat

@@ -61,6 +61,10 @@ var _time := 0.0
 var _blink_in := 2.5
 var _blink_t := -1.0
 var _bounce_tween: Tween
+## 0 = immobile, 1 = marche à pleine vitesse (petit rebond et balancement du corps).
+var walk_amount := 0.0
+var _walk_t := 0.0
+var _was_walking := false
 
 
 static func create(app: Dictionary) -> CharacterModel:
@@ -115,6 +119,15 @@ func _process(delta: float) -> void:
 	_upper.scale = Vector3(1.0 + 0.006 * breath, 1.0 + 0.014 * breath, 1.0)
 	_head.position.y = HEAD_CENTER.y + 0.006 * breath
 	_update_blink(delta)
+	if walk_amount > 0.01:
+		_walk_t += delta * (8.0 + 4.0 * walk_amount)
+		_body_root.position.y = absf(sin(_walk_t)) * 0.04 * walk_amount
+		_body_root.rotation.z = sin(_walk_t) * 0.05 * walk_amount
+		_was_walking = true
+	elif _was_walking:
+		_body_root.position.y = 0.0
+		_body_root.rotation.z = 0.0
+		_was_walking = false
 
 
 func _update_blink(delta: float) -> void:

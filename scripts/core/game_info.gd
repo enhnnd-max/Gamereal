@@ -9,6 +9,7 @@ const SCENE_MAIN_MENU := "res://scenes/menus/main_menu.tscn"
 const SCENE_PLAY_MENU := "res://scenes/menus/play_menu.tscn"
 const SCENE_OPTIONS_MENU := "res://scenes/menus/options_menu.tscn"
 const SCENE_CREDITS_MENU := "res://scenes/menus/credits_menu.tscn"
+const SCENE_GAME := "res://scenes/game/game_world.tscn"
 const SCENE_CHARACTER_CREATION := "res://scenes/menus/character_creation.tscn"
 const SCENE_CHARACTER_CUSTOMIZATION := "res://scenes/menus/character_customization.tscn"
 

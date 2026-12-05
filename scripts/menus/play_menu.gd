@@ -1,6 +1,6 @@
 extends BaseScreen
 ## Trois emplacements. Vide : « + » (ouvre la création de personnage).
-## Rempli : nom, anniversaire, hémisphère ; un appui propose de le supprimer.
+## Rempli : mini-personnage, nom, anniversaire ; un appui lance la partie, « Supprimer » l'efface.
 
 var _row: HBoxContainer
 var _overlay: ColorRect
@@ -38,7 +38,7 @@ func _refresh() -> void:
 
 func _make_empty_slot(index: int) -> Button:
 	var b := Button.new()
-	b.custom_minimum_size = Vector2(500, 460)
+	b.custom_minimum_size = Vector2(500, 520)
 	b.focus_mode = Control.FOCUS_NONE
 	var fill := StyleBoxFlat.new()
 	fill.bg_color = Color("#F7F0E3")
@@ -83,7 +83,7 @@ func _make_empty_slot(index: int) -> Button:
 
 func _make_filled_slot(index: int, data: Dictionary) -> Button:
 	var b := Button.new()
-	b.custom_minimum_size = Vector2(500, 460)
+	b.custom_minimum_size = Vector2(500, 520)
 	b.focus_mode = Control.FOCUS_NONE
 	b.add_theme_stylebox_override("normal", UIFactory.candy(UIFactory.CARD, UIFactory.CREAM_LIP, 48, 10.0, 6))
 	b.add_theme_stylebox_override("hover", UIFactory.candy(UIFactory.CARD.lightened(0.04), UIFactory.CREAM_LIP, 48, 10.0, 6))
@@ -118,9 +118,19 @@ func _make_filled_slot(index: int, data: Dictionary) -> Button:
 	birthday.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	box.add_child(birthday)
 
+	var del := UIFactory.make_icon_button("Supprimer", "", UIFactory.CREAM_BTN, UIFactory.CREAM_LIP, Vector2(260, 64), 30)
+	del.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	del.pressed.connect(_ask_delete.bind(index, str(data["name"])))
+	box.add_child(del)
+
 	UIFactory.attach_press_anim(b)
-	b.pressed.connect(_ask_delete.bind(index, str(data["name"])))
+	b.pressed.connect(_play_slot.bind(index))
 	return b
+
+
+func _play_slot(index: int) -> void:
+	SaveManager.playing_slot = index
+	SceneManager.goto(GameInfo.SCENE_GAME)
 
 
 func _on_empty_pressed(index: int) -> void:

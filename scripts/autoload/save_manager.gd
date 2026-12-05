@@ -5,6 +5,8 @@ const SLOT_COUNT := 3
 
 ## Emplacement en cours de création (-1 = aucun).
 var creating_slot := -1
+## Emplacement de la partie lancée (-1 = aucun).
+var playing_slot := -1
 ## Données du personnage en cours de création (nom, anniversaire, hémisphère, apparence).
 var pending: Dictionary = {}
 

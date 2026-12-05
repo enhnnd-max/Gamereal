@@ -10,8 +10,8 @@ const FULL_SPEED := 3.4 # vitesse (m/s) quand walk_amount vaut 1
 const ANKLE_Y := 0.08
 const BASE_SCENE := "res://assets/models/character_base.glb"
 const SKIRT_SEGMENTS := 40
-const SKIRT_RINGS := 9
-const SKIRT_COLLISION_RADIUS := 0.105
+const SKIRT_RINGS := 11
+const SKIRT_COLLISION_RADIUS := 0.115
 
 ## Centre de la tête dans le GLB (coordonnées du modèle).
 const HEAD_CENTER := Vector3(0.0, 0.958, -0.0095)
@@ -202,9 +202,13 @@ func _animate_limbs(delta: float) -> void:
 func _update_skirt_collision() -> void:
 	var leg_centers: Array[Vector3] = []
 	for leg in [_leg_l, _leg_r]:
-		for sample in range(6):
-			var along_leg := lerpf(-0.035, -0.33, float(sample) / 5.0)
+		for sample in range(7):
+			var along_leg := lerpf(-0.025, -0.39, float(sample) / 6.0)
 			leg_centers.append(_skirt.to_local(leg.to_global(Vector3(0.0, along_leg, 0.0))))
+	# Les chaussures sont séparées des pivots de jambe : inclure leurs chevilles
+	# évite que l'ourlet les traverse quand le pied est levé en fin de foulée.
+	for foot in [_foot_l, _foot_r]:
+		leg_centers.append(_skirt.to_local(foot.to_global(Vector3(0.0, 0.0, 0.02))))
 	_skirt.mesh = _build_skirt_mesh(leg_centers)
 
 
@@ -214,10 +218,10 @@ func _build_skirt_mesh(leg_centers: Array[Vector3]) -> ArrayMesh:
 	for ring in range(SKIRT_RINGS - 1):
 		var t0 := float(ring) / float(SKIRT_RINGS - 1)
 		var t1 := float(ring + 1) / float(SKIRT_RINGS - 1)
-		var y0 := lerpf(-0.15, 0.15, t0)
-		var y1 := lerpf(-0.15, 0.15, t1)
-		var r0 := lerpf(0.30, 0.16, t0)
-		var r1 := lerpf(0.30, 0.16, t1)
+		var y0 := lerpf(-0.21, 0.18, t0)
+		var y1 := lerpf(-0.21, 0.18, t1)
+		var r0 := lerpf(0.32, 0.21, t0)
+		var r1 := lerpf(0.32, 0.21, t1)
 		for segment in SKIRT_SEGMENTS:
 			var a0 := TAU * float(segment) / SKIRT_SEGMENTS
 			var a1 := TAU * float(segment + 1) / SKIRT_SEGMENTS
@@ -241,7 +245,7 @@ func _deform_skirt_vertex(vertex: Vector3, leg_centers: Array[Vector3]) -> Vecto
 	var result := vertex
 	for center in leg_centers:
 		var vertical_distance := absf(result.y - center.y)
-		if vertical_distance >= 0.12:
+		if vertical_distance >= 0.14:
 			continue
 		var offset := Vector2(result.x - center.x, result.z - center.z)
 		var distance := offset.length()
@@ -250,7 +254,7 @@ func _deform_skirt_vertex(vertex: Vector3, leg_centers: Array[Vector3]) -> Vecto
 		var direction := offset / distance if distance > 0.001 else Vector2(result.x, result.z).normalized()
 		if direction.length_squared() < 0.001:
 			direction = Vector2.RIGHT
-		var vertical_falloff := 1.0 - smoothstep(0.0, 0.12, vertical_distance)
+		var vertical_falloff := 1.0 - smoothstep(0.0, 0.14, vertical_distance)
 		var push := (SKIRT_COLLISION_RADIUS - distance + 0.012) * vertical_falloff
 		result.x += direction.x * push
 		result.z += direction.y * push
@@ -335,7 +339,7 @@ func _build() -> void:
 	_leg_meshes = [_leg_l.get_child(0) as MeshInstance3D, _leg_r.get_child(0) as MeshInstance3D]
 
 	# Jupe en maillage suffisamment subdivisé pour se déformer au contact des jambes.
-	_skirt = _add(_body_root, ArrayMesh.new(), _skirt_mat, Vector3(0, 0.25, 0), Vector3(1.0, 1.0, 0.88))
+	_skirt = _add(_body_root, ArrayMesh.new(), _skirt_mat, Vector3(0, 0.27, 0), Vector3(1.0, 1.0, 0.90))
 	_skirt.mesh = _build_skirt_mesh([])
 
 	# Tête : géométrie du GLB + joues et bouche en code ; yeux et cheveux à part

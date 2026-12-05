@@ -47,31 +47,31 @@ func _ready() -> void:
 
 func _build_world() -> void:
 	var sky_mat := ProceduralSkyMaterial.new()
-	sky_mat.sky_top_color = Color("#5FAEF0")
-	sky_mat.sky_horizon_color = Color("#D5ECFB")
-	sky_mat.ground_horizon_color = Color("#D5ECFB")
-	sky_mat.ground_bottom_color = Color("#D5ECFB")
+	sky_mat.sky_top_color = Color("#93AFD8")
+	sky_mat.sky_horizon_color = Color("#F3C6C0")
+	sky_mat.ground_horizon_color = Color("#F3C6C0")
+	sky_mat.ground_bottom_color = Color("#F3C6C0")
 	var sky := Sky.new()
 	sky.sky_material = sky_mat
 	var env := Environment.new()
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_energy = 1.0
+	env.ambient_light_energy = 0.9
 	env.fog_enabled = true
-	env.fog_light_color = Color("#D5ECFB")
-	env.fog_density = 0.010
+	env.fog_light_color = Color("#EBC3BC")
+	env.fog_density = 0.009
 	env.fog_sky_affect = 0.0
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
 
 	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-52.0, -30.0, 0.0)
-	sun.light_color = Color("#FFF1D6")
-	sun.light_energy = 1.1
+	sun.rotation_degrees = Vector3(-34.0, -58.0, 0.0) # soleil bas : ombres longues
+	sun.light_color = Color("#FFD596")
+	sun.light_energy = 1.25
 	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 25.0
+	sun.directional_shadow_max_distance = 30.0
 	add_child(sun)
 
 	_island = Island.new()
@@ -180,7 +180,9 @@ func _process(delta: float) -> void:
 	if amount > 0.0:
 		# La caméra ne tourne pas : « haut » va toujours vers le fond de l'écran.
 		var dir := Vector3(v.x, 0.0, -v.y).normalized()
-		_player.position = Island.clamp_to_shore(_player.position + dir * WALK_SPEED * amount * delta)
+		var next := _island.walkable(_player.position + dir * WALK_SPEED * amount * delta)
+		next.y = lerpf(_player.position.y, next.y, 1.0 - exp(-14.0 * delta)) # descente en douceur
+		_player.position = next
 		var target := atan2(dir.x, dir.z) # le modèle regarde vers +Z
 		_model.rotation.y = lerp_angle(_model.rotation.y, target, 1.0 - exp(-12.0 * delta))
 	_walk = move_toward(_walk, amount, delta * 6.0)

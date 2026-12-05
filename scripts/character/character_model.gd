@@ -1,5 +1,6 @@
 class_name CharacterModel
 extends Node3D
+signal pickup_finished(item_id: String)
 ## Personnage : le corps vient du GLB `character_base.glb` (chemise, manches, pantalon,
 ## chaussures, mains, tête, oreilles, nez), tout le reste est construit en code
 ## (yeux, joues, bouche, cheveux, jupe) et les couleurs sont appliquées par matériaux.
@@ -82,6 +83,9 @@ var _bounce_tween: Tween
 ## 0 = immobile, 1 = marche à pleine vitesse (petit rebond et balancement du corps).
 var walk_amount := 0.0
 var _walk_t := 0.0
+var _pickup_active := false
+var _pickup_pose := 0.0
+var _pickup_tween: Tween
 
 
 static func create(app: Dictionary) -> CharacterModel:
@@ -133,6 +137,36 @@ func bounce() -> void:
 	_bounce_tween.tween_property(_body_root, "position:y", 0.0, 0.25).set_trans(Tween.TRANS_BOUNCE).set_ease(Tween.EASE_OUT)
 
 
+## Le bras descend vers l’objet, le saisit, puis le ramène à la poche.
+func play_pickup(item: Node3D, item_id: String) -> void:
+	if not is_inside_tree() or _pickup_active or not is_instance_valid(item):
+		return
+	_pickup_active = true
+	_pickup_pose = 0.0
+	_pickup_tween = create_tween()
+	_pickup_tween.tween_property(self, "_pickup_pose", 1.0, 0.34).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_pickup_tween.tween_callback(_attach_pickup_item.bind(item))
+	_pickup_tween.tween_property(self, "_pickup_pose", 2.0, 0.36).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_pickup_tween.tween_property(item, "scale", Vector3.ZERO, 0.18).set_delay(0.08)
+	_pickup_tween.tween_property(self, "_pickup_pose", 0.0, 0.25).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_pickup_tween.tween_callback(_finish_pickup.bind(item, item_id))
+
+
+func _attach_pickup_item(item: Node3D) -> void:
+	if is_instance_valid(item):
+		item.reparent(_arm_r, true)
+		var catch_tween := create_tween()
+		catch_tween.tween_property(item, "position", Vector3(0.0, -0.29, 0.06), 0.12).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+
+
+func _finish_pickup(item: Node3D, item_id: String) -> void:
+	if is_instance_valid(item):
+		item.queue_free()
+	_pickup_active = false
+	_pickup_pose = 0.0
+	pickup_finished.emit(item_id)
+
+
 func _ready() -> void:
 	# Construire directement la jupe déformée une fois les transforms mondiales valides.
 	if _wearing_dress:
@@ -181,20 +215,33 @@ func _animate_limbs(delta: float) -> void:
 	var arm_swing := lerpf(0.55, 0.9, run) * move
 	var idle := (1.0 - move) * 0.03
 	_arm_l.rotation.x = sn * arm_swing + 0.25 * run + sin(_time * 1.3) * idle
-	_arm_r.rotation.x = -sn * arm_swing + 0.25 * run + sin(_time * 1.3 + 1.2) * idle
+	var right_x := -sn * arm_swing + 0.25 * run + sin(_time * 1.3 + 1.2) * idle
 	var spread := (0.10 + 0.28 * run) * move
 	_arm_l.rotation.z = -spread
-	_arm_r.rotation.z = spread
+	var right_z := spread
+	var crouch := 0.0
+	if _pickup_active:
+		if _pickup_pose <= 1.0:
+			right_x = lerpf(right_x, -1.18, _pickup_pose)
+			right_z = lerpf(right_z, 0.06, _pickup_pose)
+			crouch = _pickup_pose
+		else:
+			var tuck := _pickup_pose - 1.0
+			right_x = lerpf(-1.18, -0.48, tuck)
+			right_z = lerpf(0.06, -0.82, tuck)
+			crouch = 1.0 - tuck
+	_arm_r.rotation.x = right_x
+	_arm_r.rotation.z = right_z
 
 	# Corps : en marchant il descend quand les jambes s'écartent (pieds au sol) ;
 	# en courant il décolle à chaque foulée et s'écrase un peu à la réception.
 	var walk_y := -HIP_L.y * (1.0 - cos(angle_l))
 	var run_y := absf(sn) * 0.085 - 0.025
 	if _bounce_tween == null or not _bounce_tween.is_running(): # laisse jouer bounce()
-		_body_root.position.y = lerpf(walk_y, run_y, run) * move
+		_body_root.position.y = lerpf(walk_y, run_y, run) * move - 0.075 * crouch
 	var squash := (1.0 - absf(sn)) * 0.05 * run * move
 	_body_root.scale = Vector3(1.0 + squash * 0.6, 1.0 - squash, 1.0 + squash * 0.6)
-	_body_root.rotation.x = lerpf(0.04, 0.17, run) * move # penché en avant
+	_body_root.rotation.x = lerpf(0.04, 0.17, run) * move + 0.12 * crouch # légère inclinaison pendant la saisie
 	_body_root.rotation.z = sn * lerpf(0.055, 0.035, run) * move # dandinement
 	_upper.rotation.y = -sn * lerpf(0.10, 0.18, run) * move
 	# La tête compense le buste et rebondit avec un léger retard.

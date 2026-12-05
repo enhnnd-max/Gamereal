@@ -151,7 +151,7 @@ const SHELLS := [[0.82, 1.35, 0.18], [1.12, 1.65, 0.14], [2.48, 1.45, 0.17], [3.
 
 var _materials: Array[ShaderMaterial] = []
 var _props: Array[Node3D] = []
-var _shells: Array[Node3D] = []
+var _collectibles: Array[Node3D] = []
 ## Obstacles ronds : (x, z, rayon).
 var _obstacles: Array[Vector3] = []
 var _rng := RandomNumberGenerator.new()
@@ -215,32 +215,38 @@ func walkable(pos: Vector3) -> Vector3:
 	return out
 
 
-## Ramasse le coquillage le plus proche, dans l’esprit des objets trouvés sur la plage.
-## Renvoie true si une ressource a été récupérée.
-func has_collectible_near(pos: Vector3, max_distance: float = 2.0) -> bool:
-	for shell in _shells:
-		if is_instance_valid(shell):
-			var distance := Vector2(shell.position.x - pos.x, shell.position.z - pos.z).length()
-			if distance < max_distance:
-				return true
-	return false
+## Enregistre n’importe quel objet posé au sol comme ramassable.
+func register_collectible(item: Node3D, item_id: String, display_name: String, icon_kind: String = "object") -> void:
+	item.set_meta("collectible", {"id": item_id, "name": display_name, "icon": icon_kind})
+	_collectibles.append(item)
 
 
-func collect_near(pos: Vector3, max_distance: float = 2.0) -> bool:
+## Renvoie l’objet collectable le plus proche dans la portée du personnage.
+func get_collectible_near(pos: Vector3, max_distance: float = 1.1) -> Node3D:
 	var best: Node3D = null
 	var best_distance := max_distance
-	for shell in _shells:
-		if not is_instance_valid(shell):
+	for item in _collectibles:
+		if not is_instance_valid(item):
 			continue
-		var distance := Vector2(shell.position.x - pos.x, shell.position.z - pos.z).length()
+		var distance := Vector2(item.global_position.x - pos.x, item.global_position.z - pos.z).length()
 		if distance < best_distance:
-			best = shell
+			best = item
 			best_distance = distance
-	if best == null:
+	return best
+
+
+func get_collectible_data(item: Node3D) -> Dictionary:
+	if not is_instance_valid(item):
+		return {}
+	return item.get_meta("collectible", {})
+
+
+## Retire l’objet des listes du terrain sans le détruire : l’animation le prend en main.
+func begin_collect(item: Node3D) -> bool:
+	if not is_instance_valid(item) or not _collectibles.has(item):
 		return false
-	_shells.erase(best)
-	_props.erase(best)
-	best.queue_free()
+	_collectibles.erase(item)
+	_props.erase(item)
 	return true
 
 
@@ -477,4 +483,4 @@ func _build_shells() -> void:
 		var mesh := _add_mesh(shell, shell_mesh, shell_mat, Vector3(0.0, size * 0.65, 0.0))
 		mesh.scale = Vector3(size * 1.25, size * 0.55, size)
 		mesh.rotation_degrees = Vector3(0.0, rad_to_deg(a), 18.0)
-		_shells.append(shell)
+		register_collectible(shell, "shell", "Coquillage", "shell")

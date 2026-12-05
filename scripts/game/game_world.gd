@@ -23,13 +23,12 @@ var _model: CharacterModel
 var _cam_pivot: Node3D
 var _touch: TouchControls
 var _back: Button
-var _collect: Button
 var _collect_hint: Label
 var _ui_root: Control
 var _inventory_button: Button
 var _inventory_bubble: Control
-var _inventory_slot: Button
-var _inventory_count: Label
+var _inventory_grid: GridContainer
+var _inventory_slots: Array[Button] = []
 var _use_menu: PanelContainer
 var _cam: Camera3D
 var _view := DEFAULT_VIEW
@@ -41,6 +40,7 @@ var _fov: float = VIEWS[DEFAULT_VIEW]["fov"]
 var _island: Island
 var _walk := 0.0
 var _leaving := false
+var _pickup_busy := false
 var SaveManager: Node:
 	get:
 		return get_node("/root/SaveManager")
@@ -101,6 +101,7 @@ func _build_player(app: Dictionary) -> void:
 	add_child(_player)
 	_model = CharacterModel.create(app)
 	_model.rotation.y = PI # tourné dos à la caméra au départ
+	_model.pickup_finished.connect(_on_pickup_finished)
 	_player.add_child(_model)
 
 	_cam_pivot = Node3D.new()
@@ -146,20 +147,10 @@ func _build_ui(player_name: String) -> void:
 	top.add_child(_back)
 	_touch.ignore_controls.append(_back)
 
-	_build_inventory(root, int(SaveManager.get_slot(SaveManager.playing_slot).get("shells", 0)))
+	var slot_data: Dictionary = SaveManager.get_slot(SaveManager.playing_slot)
+	_build_inventory(root, slot_data.get("items", {"shell": int(slot_data.get("shells", 0))}))
 
-	_collect = UIFactory.make_icon_button("RAMASSER", "plus", UIFactory.YELLOW, UIFactory.YELLOW_LIP, Vector2(330, 96), 36)
-	_collect.visible = false
-	_collect.pressed.connect(_collect_shell)
-	root.add_child(_collect)
-	_collect.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-	_collect.offset_left = -400.0
-	_collect.offset_top = -190.0
-	_collect.offset_right = -70.0
-	_collect.offset_bottom = -94.0
-	_touch.ignore_controls.append(_collect)
-
-	_collect_hint = UIFactory.make_label("Un coquillage est tout près", 30, UIFactory.TEXT, "body_bold")
+	_collect_hint = UIFactory.make_label("Touchez l'objet pour le ramasser", 30, UIFactory.TEXT, "body_bold")
 	_collect_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_collect_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_collect_hint.visible = false
@@ -197,7 +188,7 @@ func _build_ui(player_name: String) -> void:
 	tw.tween_property(hint, "modulate:a", 0.0, 1.5)
 
 
-func _build_inventory(root: Control, shell_count: int) -> void:
+func _build_inventory(root: Control, items: Dictionary) -> void:
 	# Bouton permanent, comme l’accès à la poche dans Animal Crossing.
 	_inventory_button = UIFactory.make_round_button("bag", UIFactory.CREAM_BTN, UIFactory.CREAM_LIP, 88.0)
 	_inventory_button.pressed.connect(_toggle_inventory)
@@ -209,7 +200,7 @@ func _build_inventory(root: Control, shell_count: int) -> void:
 	_inventory_button.offset_bottom = 140.0
 	_touch.ignore_controls.append(_inventory_button)
 
-	# Grande poche ovale : fermée au départ, vide jusqu’au premier ramassage.
+	# Grande poche ovale : fermée au départ, vide jusqu’au premier objet.
 	_inventory_bubble = Control.new()
 	root.add_child(_inventory_bubble)
 	_inventory_bubble.set_anchors_preset(Control.PRESET_CENTER_TOP)
@@ -236,14 +227,7 @@ func _build_inventory(root: Control, shell_count: int) -> void:
 	grid.add_theme_constant_override("h_separation", 22)
 	grid.add_theme_constant_override("v_separation", 22)
 	margin.add_child(grid)
-
-	for i in 32:
-		if i == 0:
-			_inventory_slot = _make_inventory_slot()
-			grid.add_child(_inventory_slot)
-		else:
-			grid.add_child(_make_empty_inventory_slot())
-	_touch.ignore_controls.append(_inventory_slot)
+	_inventory_grid = grid
 
 	_use_menu = PanelContainer.new()
 	_use_menu.visible = false
@@ -259,7 +243,7 @@ func _build_inventory(root: Control, shell_count: int) -> void:
 	use_button.disabled = true
 	_use_menu.add_child(use_button)
 	_touch.ignore_controls.append(_use_menu)
-	_refresh_inventory(shell_count)
+	_refresh_inventory(items)
 
 
 func _make_empty_inventory_slot() -> Control:
@@ -272,7 +256,7 @@ func _make_empty_inventory_slot() -> Control:
 	return slot
 
 
-func _make_inventory_slot() -> Button:
+func _make_inventory_slot(item_id: String, item_count: int) -> Button:
 	var slot := Button.new()
 	slot.custom_minimum_size = Vector2(94, 74)
 	slot.focus_mode = Control.FOCUS_NONE
@@ -281,41 +265,49 @@ func _make_inventory_slot() -> Button:
 	slot.add_theme_stylebox_override("pressed", UIFactory.candy(UIFactory.BLUE.darkened(0.04), UIFactory.BLUE_LIP, 34, 2.0, 3))
 	slot.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
 	var shell_icon := IconRect.new()
-	shell_icon.kind = "shell"
+	shell_icon.kind = "shell" if item_id == "shell" else "object"
 	shell_icon.color = UIFactory.TEXT
 	shell_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	slot.add_child(shell_icon)
 	shell_icon.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 14)
-	_inventory_count = UIFactory.make_label("", 24, UIFactory.TEXT, "display")
-	_inventory_count.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_inventory_count.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_inventory_count.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_inventory_count.add_theme_color_override("font_outline_color", Color.WHITE)
-	_inventory_count.add_theme_constant_override("outline_size", 6)
-	slot.add_child(_inventory_count)
-	_inventory_count.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	_inventory_count.offset_left = -38.0
-	_inventory_count.offset_top = 4.0
-	_inventory_count.offset_right = -7.0
-	_inventory_count.offset_bottom = 34.0
+	var count_label := UIFactory.make_label(str(item_count), 24, UIFactory.TEXT, "display")
+	count_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	count_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	count_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	count_label.add_theme_color_override("font_outline_color", Color.WHITE)
+	count_label.add_theme_constant_override("outline_size", 6)
+	slot.add_child(count_label)
+	count_label.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	count_label.offset_left = -38.0
+	count_label.offset_top = 4.0
+	count_label.offset_right = -7.0
+	count_label.offset_bottom = 34.0
 	slot.pressed.connect(_toggle_use_menu)
 	return slot
 
 
-func _refresh_inventory(shell_count: int) -> void:
-	if _inventory_bubble == null:
+func _refresh_inventory(items: Dictionary) -> void:
+	if _inventory_grid == null:
 		return
-	_inventory_slot.visible = true
-	_inventory_slot.disabled = shell_count <= 0
-	var icon := _inventory_slot.get_child(0) as Control
-	icon.visible = shell_count > 0
-	_inventory_count.text = str(shell_count) if shell_count > 0 else ""
-	_inventory_count.visible = shell_count > 0
-	var empty_style := StyleBoxFlat.new()
-	empty_style.bg_color = Color("#E9E4D1")
-	empty_style.set_corner_radius_all(34)
-	_inventory_slot.add_theme_stylebox_override("normal", UIFactory.candy(UIFactory.BLUE, UIFactory.BLUE_LIP, 34, 4.0, 3) if shell_count > 0 else empty_style)
-	if shell_count <= 0:
+	for child in _inventory_grid.get_children():
+		_touch.ignore_controls.erase(child)
+		_inventory_grid.remove_child(child)
+		child.queue_free()
+	_inventory_slots.clear()
+	var item_ids := items.keys()
+	item_ids.sort()
+	for raw_id in item_ids:
+		var item_id := str(raw_id)
+		var count := maxi(0, int(items[raw_id]))
+		if count == 0 or _inventory_slots.size() >= 32:
+			continue
+		var slot := _make_inventory_slot(item_id, count)
+		_inventory_grid.add_child(slot)
+		_inventory_slots.append(slot)
+		_touch.ignore_controls.append(slot)
+	for i in range(32 - _inventory_slots.size()):
+		_inventory_grid.add_child(_make_empty_inventory_slot())
+	if _inventory_slots.is_empty():
 		_use_menu.visible = false
 
 
@@ -325,7 +317,7 @@ func _toggle_inventory() -> void:
 
 
 func _toggle_use_menu() -> void:
-	if _inventory_bubble.visible and _inventory_slot.visible:
+	if _inventory_bubble.visible and not _inventory_slots.is_empty():
 		_use_menu.visible = not _use_menu.visible
 
 
@@ -351,6 +343,8 @@ func _process(delta: float) -> void:
 
 	var amount := v.length()
 	if amount < DEADZONE:
+		amount = 0.0
+	if _pickup_busy:
 		amount = 0.0
 	if amount > 0.0:
 		# La caméra ne tourne pas : « haut » va toujours vers le fond de l'écran.
@@ -390,58 +384,76 @@ func _change_view(step: int) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventScreenTouch and not event.pressed:
+		if _try_tap_pickup(event.position):
+			get_viewport().set_input_as_handled()
+	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed:
+		if _try_tap_pickup(event.position):
+			get_viewport().set_input_as_handled()
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.physical_keycode == KEY_Q:
 			_change_view(1)
 		elif event.physical_keycode == KEY_E:
 			_change_view(-1)
 		elif event.physical_keycode == KEY_F or event.physical_keycode == KEY_SPACE:
-			_collect_shell()
+			var item := _island.get_collectible_near(_player.position, 1.1)
+			if item != null:
+				_begin_pickup(item)
 		if event.is_action_pressed("ui_cancel"):
 			_leave()
 
 
 func _update_interaction() -> void:
-	if _collect == null or not is_instance_valid(_collect):
+	if _collect_hint == null or not is_instance_valid(_collect_hint):
 		return
-	var near := _island.has_collectible_near(_player.position)
-	_collect.visible = near
-	_collect_hint.visible = near
+	_collect_hint.visible = not _pickup_busy and _island.get_collectible_near(_player.position, 1.1) != null
 
 
-func _collect_shell() -> void:
-	if _island == null or not _island.collect_near(_player.position):
-		return
+func _try_tap_pickup(screen_position: Vector2) -> bool:
+	if _pickup_busy or _island == null:
+		return false
+	var item := _island.get_collectible_near(_player.position, 1.1)
+	if item == null:
+		return false
+	var target := item.global_position + Vector3(0.0, 0.15, 0.0)
+	if _cam.is_position_behind(target):
+		return false
+	var target_screen := _cam.unproject_position(target)
+	var tap_radius := float(item.get_meta("tap_radius_px", 88.0))
+	if target_screen.distance_to(screen_position) > tap_radius:
+		return false
+	return _begin_pickup(item)
+
+
+func _begin_pickup(item: Node3D) -> bool:
+	if _pickup_busy or not _island.begin_collect(item):
+		return false
+	var item_data := _island.get_collectible_data(item)
+	var item_id := str(item_data.get("id", "object"))
+	var direction := Vector3(item.global_position.x - _player.global_position.x, 0.0, item.global_position.z - _player.global_position.z)
+	if direction.length_squared() > 0.001:
+		_model.rotation.y = atan2(direction.x, direction.z)
+	_pickup_busy = true
+	_model.walk_amount = 0.0
+	_collect_hint.visible = false
+	_model.play_pickup(item, item_id)
+	return true
+
+
+func _on_pickup_finished(item_id: String) -> void:
+	_pickup_busy = false
 	if SaveManager.playing_slot >= 0:
 		var data: Dictionary = SaveManager.get_slot(SaveManager.playing_slot)
-		data["shells"] = int(data.get("shells", 0)) + 1
+		var items: Dictionary = data.get("items", {"shell": int(data.get("shells", 0))})
+		items[item_id] = int(items.get(item_id, 0)) + 1
+		data["items"] = items
+		data["shells"] = int(items.get("shell", data.get("shells", 0)))
 		SaveManager.save_slot(SaveManager.playing_slot, data)
-		_refresh_inventory(int(data["shells"]))
-		_animate_pickup()
-	_update_interaction()
-
-
-func _animate_pickup() -> void:
-	_model.bounce()
+		_refresh_inventory(items)
 	var audio := get_node_or_null("/root/AudioManager")
 	if audio != null:
 		audio.play_pickup()
-	var fly := IconRect.new()
-	fly.kind = "shell"
-	fly.color = UIFactory.TEXT
-	fly.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	fly.custom_minimum_size = Vector2(72, 72)
-	_ui_root.add_child(fly)
-	var start := _cam.unproject_position(_player.global_position + Vector3(0.0, 1.15, 0.0)) - Vector2(36, 36)
-	fly.position = start
-	fly.scale = Vector2(0.55, 0.55)
-	var end := _inventory_button.get_global_rect().get_center() - Vector2(36, 36)
-	var tw := create_tween().set_parallel(true)
-	tw.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_IN)
-	tw.tween_property(fly, "position", end, 0.48)
-	tw.tween_property(fly, "scale", Vector2(0.8, 0.8), 0.48)
-	tw.tween_property(fly, "modulate:a", 0.0, 0.18).set_delay(0.30)
-	tw.chain().tween_callback(fly.queue_free)
+	_update_interaction()
 
 
 func _leave() -> void:

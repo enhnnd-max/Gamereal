@@ -27,12 +27,16 @@ func get_slot(slot: int) -> Dictionary:
 	var app := {}
 	for key in CharacterOptions.KEYS:
 		app[key] = int(cfg.get_value("appearance", key, -1))
+	var shells := maxi(0, int(cfg.get_value("progress", "shells", 0)))
+	var items: Dictionary = cfg.get_value("progress", "items", {"shell": shells})
+	items["shell"] = maxi(0, int(items.get("shell", shells)))
 	return {
 		"name": str(cfg.get_value("player", "name", "")),
 		"birth_month": int(cfg.get_value("player", "birth_month", 1)),
 		"birth_day": int(cfg.get_value("player", "birth_day", 1)),
 		"hemisphere": str(cfg.get_value("player", "hemisphere", "north")),
-		"shells": maxi(0, int(cfg.get_value("progress", "shells", 0))),
+		"shells": shells,
+		"items": items,
 		"appearance": CharacterOptions.sanitize(app),
 	}
 
@@ -41,7 +45,13 @@ func save_slot(slot: int, data: Dictionary) -> bool:
 	var cfg := ConfigFile.new()
 	for key in ["name", "birth_month", "birth_day", "hemisphere"]:
 		cfg.set_value("player", key, data[key])
-	cfg.set_value("progress", "shells", maxi(0, int(data.get("shells", 0))))
+	var items: Dictionary = data.get("items", {"shell": int(data.get("shells", 0))})
+	for key in items.keys():
+		items[key] = maxi(0, int(items[key]))
+	var shells := maxi(0, int(items.get("shell", data.get("shells", 0))))
+	items["shell"] = shells
+	cfg.set_value("progress", "shells", shells)
+	cfg.set_value("progress", "items", items)
 	var app := CharacterOptions.sanitize(data.get("appearance", {}))
 	for key in CharacterOptions.KEYS:
 		cfg.set_value("appearance", key, app[key])

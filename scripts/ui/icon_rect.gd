@@ -1,7 +1,7 @@
 class_name IconRect
 extends Control
 ## Icônes vectorielles dessinées par code (aucune image).
-## kind : play, gear, star, chevron, chevron_r, leaf, plus, bag, shell
+## kind : play, gear, star, chevron, chevron_r, leaf, plus, bag, shell, object
 
 var kind := "play":
 	set(v):
@@ -77,6 +77,18 @@ func _draw() -> void:
 			for i in 4:
 				var x := -0.22 + float(i) * 0.145
 				draw_line(c + Vector2(x, -0.18) * s, c + Vector2(x * 0.72, 0.20) * s, Color(1, 1, 1, 0.48), s * 0.035, true)
+		"object":
+			var package := PackedVector2Array([
+				c + Vector2(-0.34, -0.20) * s,
+				c + Vector2(0.0, -0.40) * s,
+				c + Vector2(0.34, -0.20) * s,
+				c + Vector2(0.34, 0.28) * s,
+				c + Vector2(0.0, 0.42) * s,
+				c + Vector2(-0.34, 0.28) * s
+			])
+			draw_colored_polygon(package, color)
+			draw_polyline(PackedVector2Array([package[0], package[1], package[2]]), Color(1, 1, 1, 0.58), s * 0.045, true)
+			draw_line(c + Vector2(0.0, -0.39) * s, c + Vector2(0.0, 0.40) * s, Color(1, 1, 1, 0.58), s * 0.045, true)
 		"bag":
 			var bag := Rect2(c + Vector2(-0.30, -0.18) * s, Vector2(0.60, 0.48) * s)
 			draw_style_box(_rounded_icon_box(color, 0.10 * s), bag)

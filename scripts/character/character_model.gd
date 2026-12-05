@@ -60,6 +60,7 @@ var _glasses_root: Node3D
 var _nose_pivot: Node3D
 var _eye_scale := 1.0
 var _skirt: MeshInstance3D
+var _wearing_dress := false
 var _sleeve_meshes: Array[MeshInstance3D] = []
 var _leg_meshes: Array[MeshInstance3D] = []
 var _leg_l: Node3D
@@ -153,6 +154,11 @@ func _animate_limbs(delta: float) -> void:
 	# Jambes : balancement, genou « levé » quand la jambe revient vers l'avant.
 	var leg_swing := lerpf(0.55, 0.95, run) * move
 	var lift := lerpf(0.045, 0.11, run) * move
+	if _wearing_dress:
+		# La jupe est un vêtement rigide (pas un tissu simulé) : une grande foulée
+		# fait sortir les jambes de son volume, surtout pendant la course.
+		leg_swing = lerpf(0.32, 0.22, run) * move
+		lift = lerpf(0.035, 0.025, run) * move
 	var angle_l := -sn * leg_swing
 	var angle_r := sn * leg_swing
 	_leg_l.rotation.x = angle_l
@@ -609,6 +615,7 @@ func _apply_nose(style: int) -> void:
 
 func _apply_top(style: int) -> void:
 	# 0 = T-shirt (bras nus), 1 = Pull (manches longues), 2 = Robe (jupe, jambes nues)
+	_wearing_dress = style == 2
 	for m in _sleeve_meshes:
 		m.material_override = _top_mat if style == 1 else _skin_mat
 	_skirt.visible = style == 2

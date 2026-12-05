@@ -8,6 +8,12 @@ const QUESTIONS := [
 	"Dans quel hémisphère se trouve ton île ?",
 ]
 const NAME_MAX := 12
+## Clavier intégré (AZERTY) pour saisir le prénom sans le clavier du téléphone.
+const KB_ROW1 := ["A", "Z", "E", "R", "T", "Y", "U", "I", "O", "P"]
+const KB_ROW2 := ["Q", "S", "D", "F", "G", "H", "J", "K", "L", "M"]
+const KB_ROW3 := ["W", "X", "C", "V", "B", "N"]
+const KB_ACCENTS := ["É", "È", "Ê", "Ë", "Ï", "Ô", "Ç"]
+const KEY_HEIGHT := 76.0
 
 var _page := 0
 var _player_name := ""
@@ -22,6 +28,9 @@ var _edit: LineEdit
 var _next: Button
 var _day_label: Label
 var _month_label: Label
+var _shift := true # prochaine lettre en majuscule
+var _shift_btn: Button
+var _keys: Array = [] # lettres du clavier (pour changer majuscule/minuscule)
 
 
 func _build(parent: Control) -> void:
@@ -72,21 +81,6 @@ func _after_build() -> void:
 	_render()
 
 
-## Remonte l'écran quand le clavier tactile cache le champ du nom.
-func _process(_delta: float) -> void:
-	var target := 0.0
-	if _edit != null and is_instance_valid(_edit) and _edit.has_focus():
-		var kb := DisplayServer.virtual_keyboard_get_height()
-		var win := DisplayServer.window_get_size()
-		if kb > 0 and win.y > 0:
-			var vp_h := get_viewport_rect().size.y
-			var kb_vp := float(kb) * vp_h / float(win.y)
-			var free_bottom := vp_h - kb_vp - 24.0
-			var unshifted_bottom := _edit.global_position.y + _edit.size.y - content.position.y
-			target = -maxf(0.0, unshifted_bottom - free_bottom)
-	content.position.y = lerpf(content.position.y, target, 0.3)
-
-
 func _render() -> void:
 	_clear(_body)
 	_clear(_footer)
@@ -112,15 +106,17 @@ func _clear(node: Node) -> void:
 # --- Page 1 : nom ---------------------------------------------------------
 
 func _build_name_page() -> void:
+	_body.add_theme_constant_override("separation", 18)
 	var center := CenterContainer.new()
-	center.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_body.add_child(center)
 	_edit = LineEdit.new()
-	_edit.custom_minimum_size = Vector2(800, 120)
+	_edit.custom_minimum_size = Vector2(800, 100)
 	_edit.max_length = NAME_MAX
 	_edit.placeholder_text = "Ton nom"
 	_edit.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_edit.text = _player_name
+	_edit.virtual_keyboard_enabled = false # on utilise notre clavier intégré
+	_edit.context_menu_enabled = false
 	_edit.add_theme_font_size_override("font_size", 54)
 	var f := UIFactory.font("display")
 	if f != null:
@@ -133,6 +129,143 @@ func _build_name_page() -> void:
 	_edit.text_changed.connect(_on_name_changed)
 	_edit.text_submitted.connect(_on_name_submitted)
 	center.add_child(_edit)
+	_edit.caret_column = _player_name.length()
+	_build_keyboard()
+
+
+# --- Clavier intégré ------------------------------------------------------
+
+func _build_keyboard() -> void:
+	_keys.clear()
+	_shift = _auto_shift()
+	var kb := VBoxContainer.new()
+	kb.add_theme_constant_override("separation", 10)
+	kb.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_body.add_child(kb)
+
+	var r1 := _key_row(kb)
+	for ch in KB_ROW1:
+		r1.add_child(_letter_key(ch))
+	var r2 := _key_row(kb)
+	for ch in KB_ROW2:
+		r2.add_child(_letter_key(ch))
+
+	var r3 := _key_row(kb)
+	_shift_btn = _make_key("Maj", 1.6, UIFactory.CREAM_BTN, UIFactory.CREAM_LIP, 32)
+	_shift_btn.pressed.connect(_on_shift)
+	r3.add_child(_shift_btn)
+	for ch in KB_ROW3:
+		r3.add_child(_letter_key(ch))
+	var back := _make_key("Eff.", 1.6, UIFactory.BLUE, UIFactory.BLUE_LIP, 32)
+	back.pressed.connect(_on_backspace)
+	r3.add_child(back)
+
+	var r4 := _key_row(kb)
+	for ch in KB_ACCENTS:
+		r4.add_child(_letter_key(ch))
+	var dash := _make_key("-", 1.0, UIFactory.CREAM_BTN, UIFactory.CREAM_LIP, 44)
+	dash.pressed.connect(_type_char.bind("-"))
+	r4.add_child(dash)
+	var space := _make_key("Espace", 2.0, UIFactory.CREAM_BTN, UIFactory.CREAM_LIP, 32)
+	space.pressed.connect(_type_char.bind(" "))
+	r4.add_child(space)
+	_update_keys()
+
+
+func _key_row(parent: Control) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	parent.add_child(row)
+	return row
+
+
+func _letter_key(ch: String) -> Button:
+	var b := _make_key(ch, 1.0, UIFactory.CREAM_BTN, UIFactory.CREAM_LIP, 42)
+	b.pressed.connect(_type_char.bind(ch))
+	_keys.append({"btn": b, "ch": ch})
+	return b
+
+
+func _make_key(text: String, ratio: float, color: Color, lip: Color, font_size: int) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.focus_mode = Control.FOCUS_NONE
+	b.custom_minimum_size = Vector2(0, KEY_HEIGHT)
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b.size_flags_stretch_ratio = ratio
+	_style_key(b, color, lip)
+	var f := UIFactory.font("display")
+	if f != null:
+		b.add_theme_font_override("font", f)
+	b.add_theme_font_size_override("font_size", font_size)
+	for c in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_focus_color"]:
+		b.add_theme_color_override(c, UIFactory.TEXT)
+	UIFactory.attach_press_anim(b)
+	return b
+
+
+func _style_key(b: Button, color: Color, lip: Color) -> void:
+	b.add_theme_stylebox_override("normal", _key_style(color, lip, 5.0))
+	b.add_theme_stylebox_override("hover", _key_style(color.lightened(0.06), lip, 5.0))
+	b.add_theme_stylebox_override("pressed", _key_style(color.darkened(0.04), lip, 2.0))
+	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+
+
+func _key_style(color: Color, lip: Color, lip_h: float) -> StyleBoxFlat:
+	var s := UIFactory.candy(color, lip, 24, lip_h, 3)
+	s.content_margin_left = 6
+	s.content_margin_right = 6
+	s.content_margin_top = 4
+	s.content_margin_bottom = 4
+	return s
+
+
+## Majuscule au début du prénom et après un espace ou un tiret.
+func _auto_shift() -> bool:
+	return _player_name == "" or _player_name.right(1) in [" ", "-", "'"]
+
+
+func _update_keys() -> void:
+	for k in _keys:
+		var ch: String = k["ch"]
+		(k["btn"] as Button).text = ch.to_upper() if _shift else ch.to_lower()
+	if _shift_btn != null and is_instance_valid(_shift_btn):
+		if _shift:
+			_style_key(_shift_btn, UIFactory.YELLOW, UIFactory.YELLOW_LIP)
+		else:
+			_style_key(_shift_btn, UIFactory.CREAM_BTN, UIFactory.CREAM_LIP)
+
+
+func _sync_name() -> void:
+	_shift = _auto_shift()
+	if _edit != null and is_instance_valid(_edit):
+		_edit.text = _player_name
+		_edit.caret_column = _player_name.length()
+	_refresh_next()
+	_update_keys()
+
+
+func _type_char(ch: String) -> void:
+	if _player_name.length() >= NAME_MAX:
+		return
+	var is_sep := ch == " " or ch == "-"
+	if is_sep and (_player_name == "" or _player_name.right(1) in [" ", "-"]):
+		return # pas de séparateur au début ni deux de suite
+	if not is_sep:
+		ch = ch.to_upper() if _shift else ch.to_lower()
+	_player_name += ch
+	_sync_name()
+
+
+func _on_backspace() -> void:
+	if _player_name != "":
+		_player_name = _player_name.left(_player_name.length() - 1)
+	_sync_name()
+
+
+func _on_shift() -> void:
+	_shift = not _shift
+	_update_keys()
 
 
 func _field_style(border: Color) -> StyleBoxFlat:
@@ -150,7 +283,9 @@ func _field_style(border: Color) -> StyleBoxFlat:
 
 func _on_name_changed(text: String) -> void:
 	_player_name = text
+	_shift = _auto_shift()
 	_refresh_next()
+	_update_keys()
 
 
 func _on_name_submitted(_text: String) -> void:

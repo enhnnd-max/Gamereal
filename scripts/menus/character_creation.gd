@@ -34,8 +34,7 @@ var _keys: Array = [] # lettres du clavier (pour changer majuscule/minuscule)
 
 
 func _build(parent: Control) -> void:
-	var center := CenterContainer.new()
-	parent.add_child(center)
+	var center := parent.get_node("CenterContainer") as CenterContainer
 	var card := UIFactory.make_card(1400)
 	center.add_child(card)
 	var col := VBoxContainer.new()

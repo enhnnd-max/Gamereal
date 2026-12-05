@@ -2,11 +2,9 @@ extends BaseScreen
 
 
 func _build(parent: Control) -> void:
-	var center := CenterContainer.new()
-	parent.add_child(center)
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 22)
-	center.add_child(box)
+	# La hiérarchie fixe (centrage et colonne) est déclarée dans main_menu.tscn.
+	# Le script ne construit plus que le contenu et branche les actions.
+	var box := parent.get_node("CenterContainer/MenuBox") as VBoxContainer
 
 	# Titre avec feuille
 	var row := HBoxContainer.new()

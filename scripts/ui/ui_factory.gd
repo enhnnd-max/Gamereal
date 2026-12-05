@@ -239,7 +239,12 @@ static func attach_press_anim(b: BaseButton) -> void:
 	b.resized.connect(func(): b.pivot_offset = b.size / 2.0)
 	b.button_down.connect(func(): _scale_to(b, Vector2(0.95, 0.95), 0.08))
 	b.button_up.connect(func(): _scale_to(b, Vector2.ONE, 0.22))
-	b.pressed.connect(func(): AudioManager.play_click())
+	# Résolution au runtime : évite que la classe UI dépende du chargement de l’autoload audio.
+	b.pressed.connect(func():
+		var audio := b.get_tree().root.get_node_or_null("AudioManager")
+		if audio != null:
+			audio.play_click()
+	)
 
 
 static func _scale_to(c: Control, target: Vector2, duration: float) -> void:

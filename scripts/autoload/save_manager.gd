@@ -32,6 +32,7 @@ func get_slot(slot: int) -> Dictionary:
 		"birth_month": int(cfg.get_value("player", "birth_month", 1)),
 		"birth_day": int(cfg.get_value("player", "birth_day", 1)),
 		"hemisphere": str(cfg.get_value("player", "hemisphere", "north")),
+		"shells": maxi(0, int(cfg.get_value("progress", "shells", 0))),
 		"appearance": CharacterOptions.sanitize(app),
 	}
 
@@ -40,6 +41,7 @@ func save_slot(slot: int, data: Dictionary) -> bool:
 	var cfg := ConfigFile.new()
 	for key in ["name", "birth_month", "birth_day", "hemisphere"]:
 		cfg.set_value("player", key, data[key])
+	cfg.set_value("progress", "shells", maxi(0, int(data.get("shells", 0))))
 	var app := CharacterOptions.sanitize(data.get("appearance", {}))
 	for key in CharacterOptions.KEYS:
 		cfg.set_value("appearance", key, app[key])

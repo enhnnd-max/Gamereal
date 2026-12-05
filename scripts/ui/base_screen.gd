@@ -5,6 +5,21 @@ extends Control
 
 var content: MarginContainer
 
+## Accès explicites aux services de l’application. Les noms restent identiques
+## pour ne pas modifier le code métier des écrans hérités.
+var SaveManager: Node:
+	get:
+		return get_node("/root/SaveManager")
+var SceneManager: Node:
+	get:
+		return get_node("/root/SceneManager")
+var GameSettings: Node:
+	get:
+		return get_node("/root/GameSettings")
+var AudioManager: Node:
+	get:
+		return get_node("/root/AudioManager")
+
 
 func _ready() -> void:
 	theme = UIFactory.get_theme()
@@ -16,13 +31,20 @@ func _ready() -> void:
 	add_child(bg)
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
-	content = MarginContainer.new()
+	# Les écrans simples continuent à créer leur contenu en code.
+	# Les écrans dont la structure est fixe peuvent fournir un nœud `Content`
+	# dans leur .tscn et ne laisser au script que le comportement dynamique.
+	content = get_node_or_null("Content") as MarginContainer
+	if content == null:
+		content = MarginContainer.new()
+		add_child(content)
+	else:
+		content.move_to_front()
 	var ins := _safe_insets()
 	content.add_theme_constant_override("margin_left", int(ins.x) + 60)
 	content.add_theme_constant_override("margin_top", int(ins.y) + 50)
 	content.add_theme_constant_override("margin_right", int(ins.z) + 60)
 	content.add_theme_constant_override("margin_bottom", int(ins.w) + 50)
-	add_child(content)
 	content.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 	_build(content)

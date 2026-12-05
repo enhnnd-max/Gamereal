@@ -7,8 +7,7 @@ var _overlay: ColorRect
 
 
 func _build(parent: Control) -> void:
-	var center := CenterContainer.new()
-	parent.add_child(center)
+	var center := parent.get_node("CenterContainer") as CenterContainer
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 44)
 	center.add_child(box)

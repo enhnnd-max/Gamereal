@@ -146,9 +146,12 @@ const BUSHES := [
 ]
 ## Rochers sur la plage : (angle, retrait depuis le bord du sable, taille).
 const ROCKS := [[0.5, 2.5, 0.55], [1.35, 2.2, 0.4], [1.9, 2.7, 0.3], [3.3, 2.3, 0.6], [4.4, 2.6, 0.45], [5.6, 2.2, 0.35]]
+## Coquillages ramassables sur la plage : (angle, retrait depuis le bord, taille).
+const SHELLS := [[0.82, 1.35, 0.18], [1.12, 1.65, 0.14], [2.48, 1.45, 0.17], [3.78, 1.55, 0.15], [5.02, 1.30, 0.18]]
 
 var _materials: Array[ShaderMaterial] = []
 var _props: Array[Node3D] = []
+var _shells: Array[Node3D] = []
 ## Obstacles ronds : (x, z, rayon).
 var _obstacles: Array[Vector3] = []
 var _rng := RandomNumberGenerator.new()
@@ -160,6 +163,7 @@ func _ready() -> void:
 	_build_water()
 	_build_plants()
 	_build_rocks()
+	_build_shells()
 	set_focus(0.0)
 
 
@@ -209,6 +213,35 @@ func walkable(pos: Vector3) -> Vector3:
 	var out := Vector3(flat.x, 0.0, flat.y)
 	out.y = height_at(out)
 	return out
+
+
+## Ramasse le coquillage le plus proche, dans l’esprit des objets trouvés sur la plage.
+## Renvoie true si une ressource a été récupérée.
+func has_collectible_near(pos: Vector3, max_distance: float = 2.0) -> bool:
+	for shell in _shells:
+		if is_instance_valid(shell):
+			var distance := Vector2(shell.position.x - pos.x, shell.position.z - pos.z).length()
+			if distance < max_distance:
+				return true
+	return false
+
+
+func collect_near(pos: Vector3, max_distance: float = 2.0) -> bool:
+	var best: Node3D = null
+	var best_distance := max_distance
+	for shell in _shells:
+		if not is_instance_valid(shell):
+			continue
+		var distance := Vector2(shell.position.x - pos.x, shell.position.z - pos.z).length()
+		if distance < best_distance:
+			best = shell
+			best_distance = distance
+	if best == null:
+		return false
+	_shells.erase(best)
+	_props.erase(best)
+	best.queue_free()
+	return true
 
 
 # --- Terrain ---
@@ -425,3 +458,23 @@ func _build_rocks() -> void:
 		mi.scale = Vector3(size, size * 0.65, size * 0.85)
 		mi.rotation.y = a * 3.0
 		_obstacles.append(Vector3(pos.x, pos.z, size * 0.85))
+
+
+func _build_shells() -> void:
+	var shell_mesh := SphereMesh.new()
+	shell_mesh.radius = 1.0
+	shell_mesh.height = 2.0
+	shell_mesh.radial_segments = 12
+	shell_mesh.rings = 6
+	var shell_mat := _flat_mat(Color("#FFF1D2"))
+	for data in SHELLS:
+		var a: float = data[0]
+		var r := radius_at(a) - float(data[1])
+		var size: float = data[2]
+		var pos := Vector3(cos(a) * r, 0.0, sin(a) * r)
+		pos.y = height_at(pos)
+		var shell := _add_prop(pos)
+		var mesh := _add_mesh(shell, shell_mesh, shell_mat, Vector3(0.0, size * 0.65, 0.0))
+		mesh.scale = Vector3(size * 1.25, size * 0.55, size)
+		mesh.rotation_degrees = Vector3(0.0, rad_to_deg(a), 18.0)
+		_shells.append(shell)

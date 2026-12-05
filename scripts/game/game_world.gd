@@ -23,6 +23,9 @@ var _model: CharacterModel
 var _cam_pivot: Node3D
 var _touch: TouchControls
 var _back: Button
+var _collect: Button
+var _shell_count: Label
+var _collect_hint: Label
 var _cam: Camera3D
 var _view := DEFAULT_VIEW
 var _swipe := 0.0
@@ -33,6 +36,12 @@ var _fov: float = VIEWS[DEFAULT_VIEW]["fov"]
 var _island: Island
 var _walk := 0.0
 var _leaving := false
+var SaveManager: Node:
+	get:
+		return get_node("/root/SaveManager")
+var SceneManager: Node:
+	get:
+		return get_node("/root/SceneManager")
 
 
 func _ready() -> void:
@@ -127,6 +136,38 @@ func _build_ui(player_name: String) -> void:
 	top.add_child(_back)
 	_touch.ignore_controls.append(_back)
 
+	_shell_count = UIFactory.make_label("Coquillages : %d" % int(SaveManager.get_slot(SaveManager.playing_slot).get("shells", 0)), 34, UIFactory.TEXT, "body_bold")
+	_shell_count.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_shell_count.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(_shell_count)
+	_shell_count.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	_shell_count.offset_left = -390.0
+	_shell_count.offset_top = 66.0
+	_shell_count.offset_right = -70.0
+	_shell_count.offset_bottom = 120.0
+
+	_collect = UIFactory.make_icon_button("RAMASSER", "plus", UIFactory.YELLOW, UIFactory.YELLOW_LIP, Vector2(330, 96), 36)
+	_collect.visible = false
+	_collect.pressed.connect(_collect_shell)
+	root.add_child(_collect)
+	_collect.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	_collect.offset_left = -400.0
+	_collect.offset_top = -190.0
+	_collect.offset_right = -70.0
+	_collect.offset_bottom = -94.0
+	_touch.ignore_controls.append(_collect)
+
+	_collect_hint = UIFactory.make_label("Un coquillage est tout près", 30, UIFactory.TEXT, "body_bold")
+	_collect_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_collect_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_collect_hint.visible = false
+	root.add_child(_collect_hint)
+	_collect_hint.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	_collect_hint.offset_left = -650.0
+	_collect_hint.offset_top = -250.0
+	_collect_hint.offset_right = -70.0
+	_collect_hint.offset_bottom = -205.0
+
 	var mid := CenterContainer.new()
 	mid.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	mid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -188,6 +229,7 @@ func _process(delta: float) -> void:
 	_walk = move_toward(_walk, amount, delta * 6.0)
 	_model.walk_amount = _walk
 	_update_camera(delta)
+	_update_interaction()
 
 
 func _update_camera(delta: float) -> void:
@@ -216,8 +258,29 @@ func _unhandled_input(event: InputEvent) -> void:
 			_change_view(1)
 		elif event.physical_keycode == KEY_E:
 			_change_view(-1)
-	if event.is_action_pressed("ui_cancel"):
-		_leave()
+		elif event.physical_keycode == KEY_F or event.physical_keycode == KEY_SPACE:
+			_collect_shell()
+		if event.is_action_pressed("ui_cancel"):
+			_leave()
+
+
+func _update_interaction() -> void:
+	if _collect == null or not is_instance_valid(_collect):
+		return
+	var near := _island.has_collectible_near(_player.position)
+	_collect.visible = near
+	_collect_hint.visible = near
+
+
+func _collect_shell() -> void:
+	if _island == null or not _island.collect_near(_player.position):
+		return
+	if SaveManager.playing_slot >= 0:
+		var data: Dictionary = SaveManager.get_slot(SaveManager.playing_slot)
+		data["shells"] = int(data.get("shells", 0)) + 1
+		SaveManager.save_slot(SaveManager.playing_slot, data)
+		_shell_count.text = "Coquillages : %d" % int(data["shells"])
+	_update_interaction()
 
 
 func _leave() -> void:

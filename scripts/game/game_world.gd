@@ -57,6 +57,9 @@ func _ready() -> void:
 	_build_world()
 	_build_player(app)
 	_build_ui(str(data.get("name", "")))
+	var audio := get_node_or_null("/root/AudioManager")
+	if audio != null:
+		audio.start_island_ambience()
 
 
 func _build_world() -> void:
@@ -441,4 +444,7 @@ func _leave() -> void:
 	if _leaving:
 		return
 	_leaving = true
+	var audio := get_node_or_null("/root/AudioManager")
+	if audio != null:
+		audio.stop_island_ambience()
 	SceneManager.goto(GameInfo.SCENE_PLAY_MENU)

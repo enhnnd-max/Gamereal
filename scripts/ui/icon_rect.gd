@@ -1,7 +1,7 @@
 class_name IconRect
 extends Control
 ## Icônes vectorielles dessinées par code (aucune image).
-## kind : play, gear, star, chevron, chevron_r, leaf, plus
+## kind : play, gear, star, chevron, chevron_r, leaf, plus, bag, shell
 
 var kind := "play":
 	set(v):
@@ -68,3 +68,24 @@ func _draw() -> void:
 			draw_line(c + Vector2(0, -l), c + Vector2(0, l), color, w, true)
 			for p in [Vector2(-l, 0), Vector2(l, 0), Vector2(0, -l), Vector2(0, l)]:
 				draw_circle(c + p, w / 2.0, color)
+		"shell":
+			var shell := PackedVector2Array()
+			for i in 24:
+				var a := PI * float(i) / 23.0
+				shell.append(c + Vector2(cos(a) * 0.38, -sin(a) * 0.28) * s)
+			draw_colored_polygon(shell, color)
+			for i in 4:
+				var x := -0.22 + float(i) * 0.145
+				draw_line(c + Vector2(x, -0.18) * s, c + Vector2(x * 0.72, 0.20) * s, Color(1, 1, 1, 0.48), s * 0.035, true)
+		"bag":
+			var bag := Rect2(c + Vector2(-0.30, -0.18) * s, Vector2(0.60, 0.48) * s)
+			draw_style_box(_rounded_icon_box(color, 0.10 * s), bag)
+			draw_arc(c + Vector2(0, -0.17) * s, 0.18 * s, PI, TAU, 16, color, s * 0.07, true)
+			draw_circle(c + Vector2(0, 0.04) * s, s * 0.045, Color(1, 1, 1, 0.55))
+
+
+func _rounded_icon_box(fill: Color, radius: float) -> StyleBoxFlat:
+	var box := StyleBoxFlat.new()
+	box.bg_color = fill
+	box.set_corner_radius_all(int(radius))
+	return box

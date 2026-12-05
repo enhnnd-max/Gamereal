@@ -24,8 +24,12 @@ var _cam_pivot: Node3D
 var _touch: TouchControls
 var _back: Button
 var _collect: Button
-var _shell_count: Label
 var _collect_hint: Label
+var _ui_root: Control
+var _inventory_button: Button
+var _inventory_bubble: Control
+var _inventory_slot: Button
+var _use_menu: PanelContainer
 var _cam: Camera3D
 var _view := DEFAULT_VIEW
 var _swipe := 0.0
@@ -114,6 +118,7 @@ func _build_ui(player_name: String) -> void:
 	root.theme = UIFactory.get_theme()
 	layer.add_child(root)
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_ui_root = root
 
 	_touch = TouchControls.new()
 	root.add_child(_touch)
@@ -136,15 +141,7 @@ func _build_ui(player_name: String) -> void:
 	top.add_child(_back)
 	_touch.ignore_controls.append(_back)
 
-	_shell_count = UIFactory.make_label("Coquillages : %d" % int(SaveManager.get_slot(SaveManager.playing_slot).get("shells", 0)), 34, UIFactory.TEXT, "body_bold")
-	_shell_count.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_shell_count.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	root.add_child(_shell_count)
-	_shell_count.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	_shell_count.offset_left = -390.0
-	_shell_count.offset_top = 66.0
-	_shell_count.offset_right = -70.0
-	_shell_count.offset_bottom = 120.0
+	_build_inventory(root, int(SaveManager.get_slot(SaveManager.playing_slot).get("shells", 0)))
 
 	_collect = UIFactory.make_icon_button("RAMASSER", "plus", UIFactory.YELLOW, UIFactory.YELLOW_LIP, Vector2(330, 96), 36)
 	_collect.visible = false
@@ -193,6 +190,97 @@ func _build_ui(player_name: String) -> void:
 	var tw := create_tween()
 	tw.tween_interval(7.0)
 	tw.tween_property(hint, "modulate:a", 0.0, 1.5)
+
+
+func _build_inventory(root: Control, shell_count: int) -> void:
+	_inventory_button = UIFactory.make_round_button("bag", UIFactory.CREAM_BTN, UIFactory.CREAM_LIP, 88.0)
+	_inventory_button.pressed.connect(_toggle_inventory)
+	root.add_child(_inventory_button)
+	_inventory_button.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	_inventory_button.offset_left = -158.0
+	_inventory_button.offset_top = 52.0
+	_inventory_button.offset_right = -70.0
+	_inventory_button.offset_bottom = 140.0
+	_touch.ignore_controls.append(_inventory_button)
+
+	_inventory_bubble = Control.new()
+	_inventory_bubble.custom_minimum_size = Vector2(190, 145)
+	_inventory_bubble.visible = false
+	root.add_child(_inventory_bubble)
+	_inventory_bubble.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	_inventory_bubble.offset_left = -250.0
+	_inventory_bubble.offset_top = 28.0
+	_inventory_bubble.offset_right = -60.0
+	_inventory_bubble.offset_bottom = 173.0
+
+	# Petites pastilles derrière la grande bulle : silhouette de pensée.
+	for spec in [[Vector2(12, 98), 22.0], [Vector2(42, 120), 12.0]]:
+		var dot := Panel.new()
+		dot.position = spec[0]
+		dot.custom_minimum_size = Vector2(spec[1] * 2.0, spec[1] * 2.0)
+		var ds := StyleBoxFlat.new()
+		ds.bg_color = Color("#FFFDF8")
+		ds.set_corner_radius_all(int(spec[1]))
+		dot.add_theme_stylebox_override("panel", ds)
+		_inventory_bubble.add_child(dot)
+
+	var cloud := PanelContainer.new()
+	cloud.position = Vector2(28, 8)
+	cloud.custom_minimum_size = Vector2(154, 104)
+	var cloud_style := UIFactory.candy(Color("#FFFDF8"), UIFactory.CREAM_LIP, 48, 5.0, 4)
+	cloud.add_theme_stylebox_override("panel", cloud_style)
+	_inventory_bubble.add_child(cloud)
+
+	_inventory_slot = Button.new()
+	_inventory_slot.custom_minimum_size = Vector2(92, 92)
+	_inventory_slot.focus_mode = Control.FOCUS_NONE
+	_inventory_slot.add_theme_stylebox_override("normal", UIFactory.candy(UIFactory.BLUE, UIFactory.BLUE_LIP, 34, 4.0, 3))
+	_inventory_slot.add_theme_stylebox_override("hover", UIFactory.candy(UIFactory.BLUE.lightened(0.05), UIFactory.BLUE_LIP, 34, 4.0, 3))
+	_inventory_slot.add_theme_stylebox_override("pressed", UIFactory.candy(UIFactory.BLUE.darkened(0.04), UIFactory.BLUE_LIP, 34, 2.0, 3))
+	_inventory_slot.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	var shell_icon := IconRect.new()
+	shell_icon.kind = "shell"
+	shell_icon.color = UIFactory.TEXT
+	shell_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_inventory_slot.add_child(shell_icon)
+	shell_icon.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 18)
+	_inventory_slot.pressed.connect(_toggle_use_menu)
+	cloud.add_child(_inventory_slot)
+	_touch.ignore_controls.append(_inventory_slot)
+
+	_use_menu = PanelContainer.new()
+	_use_menu.visible = false
+	var menu_style := UIFactory.candy(Color("#FFFDF8"), UIFactory.CREAM_LIP, 34, 5.0, 4)
+	_use_menu.add_theme_stylebox_override("panel", menu_style)
+	root.add_child(_use_menu)
+	_use_menu.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	_use_menu.offset_left = -360.0
+	_use_menu.offset_top = 190.0
+	_use_menu.offset_right = -60.0
+	_use_menu.offset_bottom = 278.0
+	var use_button := UIFactory.make_icon_button("UTILISER", "", UIFactory.CREAM_BTN, UIFactory.CREAM_LIP, Vector2(300, 76), 30)
+	use_button.disabled = true
+	_use_menu.add_child(use_button)
+	_touch.ignore_controls.append(_use_menu)
+	_refresh_inventory(shell_count)
+
+
+func _refresh_inventory(shell_count: int) -> void:
+	if _inventory_bubble == null:
+		return
+	_inventory_slot.visible = shell_count > 0
+	if shell_count <= 0:
+		_use_menu.visible = false
+
+
+func _toggle_inventory() -> void:
+	_inventory_bubble.visible = not _inventory_bubble.visible
+	_use_menu.visible = false
+
+
+func _toggle_use_menu() -> void:
+	if _inventory_bubble.visible and _inventory_slot.visible:
+		_use_menu.visible = not _use_menu.visible
 
 
 func _process(delta: float) -> void:
@@ -279,8 +367,32 @@ func _collect_shell() -> void:
 		var data: Dictionary = SaveManager.get_slot(SaveManager.playing_slot)
 		data["shells"] = int(data.get("shells", 0)) + 1
 		SaveManager.save_slot(SaveManager.playing_slot, data)
-		_shell_count.text = "Coquillages : %d" % int(data["shells"])
+		_refresh_inventory(int(data["shells"]))
+		_animate_pickup()
 	_update_interaction()
+
+
+func _animate_pickup() -> void:
+	_model.bounce()
+	var audio := get_node_or_null("/root/AudioManager")
+	if audio != null:
+		audio.play_pickup()
+	var fly := IconRect.new()
+	fly.kind = "shell"
+	fly.color = UIFactory.TEXT
+	fly.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	fly.custom_minimum_size = Vector2(72, 72)
+	_ui_root.add_child(fly)
+	var start := _cam.unproject_position(_player.global_position + Vector3(0.0, 1.15, 0.0)) - Vector2(36, 36)
+	fly.position = start
+	fly.scale = Vector2(0.55, 0.55)
+	var end := _inventory_button.get_global_rect().get_center() - Vector2(36, 36)
+	var tw := create_tween().set_parallel(true)
+	tw.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_IN)
+	tw.tween_property(fly, "position", end, 0.48)
+	tw.tween_property(fly, "scale", Vector2(0.8, 0.8), 0.48)
+	tw.tween_property(fly, "modulate:a", 0.0, 0.18).set_delay(0.30)
+	tw.chain().tween_callback(fly.queue_free)
 
 
 func _leave() -> void:

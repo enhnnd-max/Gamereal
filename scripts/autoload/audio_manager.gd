@@ -4,16 +4,25 @@ extends Node
 
 var _click: AudioStreamWAV
 var _chime: AudioStreamWAV
+var _pickup: AudioStreamWAV
 var _players: Dictionary = {}
 
 
 func _ready() -> void:
 	_click = _make_tone(660.0, 0.09, 0.45, 38.0)
 	_chime = _make_tone(880.0, 0.40, 0.45, 8.0)
+	_pickup = _make_tone(520.0, 0.16, 0.42, 18.0)
 
 
 func play_click() -> void:
 	_play("SFX", _click)
+
+
+## Petit son ascendant de poche lorsqu’un objet est rangé.
+func play_pickup() -> void:
+	_play("SFX", _pickup)
+	await get_tree().create_timer(0.055).timeout
+	_play("SFX", _make_tone(760.0, 0.12, 0.28, 20.0))
 
 
 ## Aperçu sonore quand on relâche un curseur de volume.

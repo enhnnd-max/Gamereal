@@ -29,7 +29,7 @@ const TOP_COLORS := [Color("#FFD966"), Color("#FFC6D6"), Color("#BFE6F7"), Color
 
 const HAIR_STYLES := ["Court", "Mi-long", "Chignon", "Couettes", "Bouclé"]
 const EYE_STYLES := ["Ronds", "Brillants", "Joyeux", "Paisibles", "Grands", "Étoiles", "Cœurs", "Cils", "Sommeil", "Clin d'œil"]
-const TOP_STYLES := ["T-shirt", "Pull", "Robe"]
+const TOP_STYLES := ["T-shirt", "Pull"]
 const EYE_SIZES := ["Petits", "Moyens", "Grands"]
 const BROW_STYLES := ["Fins", "Épais", "Arqués", "Doux", "Vifs", "Aucun"]
 const MOUTH_STYLES := ["Sourire", "Rieur", "Petit o", "Neutre", "Chat", "Taquin", "Triste"]

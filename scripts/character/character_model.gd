@@ -680,13 +680,14 @@ func _apply_nose(style: int) -> void:
 
 
 func _apply_top(style: int) -> void:
-	# 0 = T-shirt (bras nus), 1 = Pull (manches longues), 2 = Robe (jupe, jambes nues)
-	_wearing_dress = style == 2
+	# La robe est temporairement désactivée ; borne aussi les anciennes sauvegardes.
+	style = clampi(style, 0, 1)
+	_wearing_dress = false
 	for m in _sleeve_meshes:
 		m.material_override = _top_mat if style == 1 else _skin_mat
-	_skirt.visible = style == 2
+	_skirt.visible = false
 	for m in _leg_meshes:
-		m.material_override = _skin_mat if style == 2 else _pants_mat
+		m.material_override = _pants_mat
 
 
 # --- Utilitaires ---------------------------------------------------------------

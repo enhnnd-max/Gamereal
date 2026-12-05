@@ -1,8 +1,9 @@
 extends Node3D
-## Terrain plat et vide : un sol, un ciel et ton personnage.
+## Une île entourée d'eau, un ciel et ton personnage.
 ## Joystick à gauche pour marcher (le personnage se tourne vers la direction),
 ## glisser à droite pour orienter la caméra. Clavier : ZQSD / flèches, A-E pour la caméra.
 
+const Island := preload("res://scripts/game/island.gd")
 const WALK_SPEED := 3.4
 const CAM_DISTANCE := 4.4
 const CAM_HEIGHT := 1.0
@@ -11,26 +12,6 @@ const PITCH_MIN := 0.08
 const PITCH_MAX := 1.25
 const DEADZONE := 0.12
 const KEY_LOOK_SPEED := 1.8
-
-const GROUND_SHADER := """
-shader_type spatial;
-render_mode cull_back, diffuse_lambert, specular_disabled;
-uniform vec3 color_a = vec3(0.27, 0.60, 0.23);
-uniform vec3 color_b = vec3(0.23, 0.54, 0.20);
-varying vec3 wpos;
-void vertex() {
-	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-}
-void fragment() {
-	vec2 c = floor(wpos.xz / 2.0);
-	float k = mod(c.x + c.y, 2.0);
-	vec3 col = mix(color_a, color_b, k);
-	float d = length(wpos.xz - CAMERA_POSITION_WORLD.xz);
-	col = mix(col, (color_a + color_b) * 0.5, smoothstep(25.0, 70.0, d));
-	ALBEDO = col;
-	ROUGHNESS = 1.0;
-}
-"""
 
 var _player: Node3D
 var _model: CharacterModel
@@ -58,7 +39,7 @@ func _build_world() -> void:
 	sky_mat.sky_top_color = Color("#5FAEF0")
 	sky_mat.sky_horizon_color = Color("#D5ECFB")
 	sky_mat.ground_horizon_color = Color("#D5ECFB")
-	sky_mat.ground_bottom_color = Color("#BFE3B0")
+	sky_mat.ground_bottom_color = Color("#2A8CC9")
 	var sky := Sky.new()
 	sky.sky_material = sky_mat
 	var env := Environment.new()
@@ -82,16 +63,7 @@ func _build_world() -> void:
 	sun.directional_shadow_max_distance = 25.0
 	add_child(sun)
 
-	var shader := Shader.new()
-	shader.code = GROUND_SHADER
-	var mat := ShaderMaterial.new()
-	mat.shader = shader
-	var plane := PlaneMesh.new()
-	plane.size = Vector2(3000.0, 3000.0)
-	var ground := MeshInstance3D.new()
-	ground.mesh = plane
-	ground.material_override = mat
-	add_child(ground)
+	add_child(Island.new())
 
 
 func _build_player(app: Dictionary) -> void:
@@ -200,7 +172,7 @@ func _process(delta: float) -> void:
 		var forward := Vector3(-sin(_yaw), 0.0, -cos(_yaw))
 		var right := Vector3(cos(_yaw), 0.0, -sin(_yaw))
 		var dir := (forward * v.y + right * v.x).normalized()
-		_player.position += dir * WALK_SPEED * amount * delta
+		_player.position = Island.clamp_to_shore(_player.position + dir * WALK_SPEED * amount * delta)
 		var target := atan2(dir.x, dir.z) # le modèle regarde vers +Z
 		_model.rotation.y = lerp_angle(_model.rotation.y, target, 1.0 - exp(-12.0 * delta))
 	_walk = move_toward(_walk, amount, delta * 6.0)

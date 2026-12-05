@@ -159,6 +159,11 @@ func _animate_limbs(delta: float) -> void:
 	_leg_r.rotation.x = angle_r
 	_leg_l.position.y = HIP_L.y + maxf(0.0, cs) * lift
 	_leg_r.position.y = HIP_R.y + maxf(0.0, -cs) * lift
+	# La robe accompagne la foulée : une jupe fixe laisserait les cuisses la traverser.
+	# Son léger balancement suit les jambes sans masquer les chaussures.
+	_skirt.rotation.x = sn * 0.16 * move
+	_skirt.rotation.z = -sn * 0.045 * move
+	_skirt.position.y = 0.25 + absf(sn) * 0.012 * move
 	# Pieds : à plat à l'appui, pointe vers le bas quand ils quittent le sol.
 	_foot_l.rotation.x = -angle_l * 0.7 + maxf(0.0, cs) * 0.5 * run * move
 	_foot_r.rotation.x = -angle_r * 0.7 + maxf(0.0, -cs) * 0.5 * run * move
@@ -264,14 +269,14 @@ func _build() -> void:
 	_foot_r = _make_limb(_leg_r, HIP_R, Vector3(HIP_R.x, ANKLE_Y, 0.0), meshes, ["ShoesR"], [_shoe_mat])
 	_leg_meshes = [_leg_l.get_child(0) as MeshInstance3D, _leg_r.get_child(0) as MeshInstance3D]
 
-	# Jupe (style « Robe ») : par-dessus les jambes, sous la chemise
+	# Jupe (style « Robe ») : couvre davantage le haut des jambes et suit la marche.
 	var skirt_mesh := CylinderMesh.new()
-	skirt_mesh.top_radius = 0.14
-	skirt_mesh.bottom_radius = 0.27
-	skirt_mesh.height = 0.26
+	skirt_mesh.top_radius = 0.16
+	skirt_mesh.bottom_radius = 0.30
+	skirt_mesh.height = 0.30
 	skirt_mesh.radial_segments = 32
 	skirt_mesh.rings = 1
-	_skirt = _add(_body_root, skirt_mesh, _top_mat, Vector3(0, 0.25, 0), Vector3(1.0, 1.0, 0.8))
+	_skirt = _add(_body_root, skirt_mesh, _top_mat, Vector3(0, 0.25, 0), Vector3(1.0, 1.0, 0.88))
 
 	# Tête : géométrie du GLB + joues et bouche en code ; yeux et cheveux à part
 	_head = Node3D.new()

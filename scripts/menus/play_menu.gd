@@ -130,7 +130,7 @@ func _make_filled_slot(index: int, data: Dictionary) -> Button:
 
 func _play_slot(index: int) -> void:
 	SaveManager.playing_slot = index
-	SceneManager.goto(GameInfo.SCENE_GAME)
+	SceneManager.goto_with_splash(GameInfo.SCENE_GAME)
 
 
 func _on_empty_pressed(index: int) -> void:

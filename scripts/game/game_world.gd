@@ -1,25 +1,29 @@
 extends Node3D
 ## Une île entourée d'eau, un ciel et ton personnage.
 ## Joystick à gauche pour marcher (le personnage se tourne vers la direction),
-## glisser à droite pour orienter la caméra. Clavier : ZQSD / flèches, A-E pour la caméra.
+## Caméra façon Animal Crossing : toujours orientée dans le même sens, elle suit le personnage.
+## Glisser à droite vers le haut ou le bas change de vue. Clavier : ZQSD / flèches, A-E pour la vue.
 
 const Island := preload("res://scripts/game/island.gd")
 const WALK_SPEED := 3.4
-const CAM_DISTANCE := 4.4
-const CAM_HEIGHT := 1.0
-const LOOK_SENS := 0.0045
-const PITCH_MIN := 0.08
-const PITCH_MAX := 1.25
+const CAM_HEIGHT := 0.8
+const CAM_FOV := 40.0
+## Vues de la caméra, de la plus basse (horizon) à la plus haute : (inclinaison, distance).
+const VIEWS: Array[Vector2] = [Vector2(0.22, 7.5), Vector2(0.62, 9.0), Vector2(0.95, 10.5)]
+const DEFAULT_VIEW := 1
+const SWIPE_STEP := 110.0 # pixels à glisser pour changer de vue
 const DEADZONE := 0.12
-const KEY_LOOK_SPEED := 1.8
 
 var _player: Node3D
 var _model: CharacterModel
 var _cam_pivot: Node3D
 var _touch: TouchControls
 var _back: Button
-var _yaw := 0.0
-var _pitch := 0.38
+var _cam: Camera3D
+var _view := DEFAULT_VIEW
+var _swipe := 0.0
+var _pitch := VIEWS[DEFAULT_VIEW].x
+var _distance := VIEWS[DEFAULT_VIEW].y
 var _walk := 0.0
 var _leaving := false
 
@@ -76,13 +80,13 @@ func _build_player(app: Dictionary) -> void:
 	_cam_pivot = Node3D.new()
 	_cam_pivot.position = Vector3(0.0, CAM_HEIGHT, 0.0)
 	add_child(_cam_pivot)
-	var cam := Camera3D.new()
-	cam.fov = 55.0
-	cam.near = 0.1
-	cam.far = 1500.0
-	cam.position = Vector3(0.0, 0.0, CAM_DISTANCE)
-	_cam_pivot.add_child(cam)
-	cam.make_current()
+	_cam = Camera3D.new()
+	_cam.fov = CAM_FOV
+	_cam.near = 0.1
+	_cam.far = 1500.0
+	_cam.position = Vector3(0.0, 0.0, _distance)
+	_cam_pivot.add_child(_cam)
+	_cam.make_current()
 	_update_camera(1.0)
 
 
@@ -128,7 +132,7 @@ func _build_ui(player_name: String) -> void:
 	ghost.custom_minimum_size = Vector2(260, 0)
 	top.add_child(ghost)
 
-	var hint := UIFactory.make_label("Glisse à gauche pour avancer · à droite pour tourner la caméra", 38, UIFactory.TEXT, "body_bold")
+	var hint := UIFactory.make_label("Glisse à gauche pour avancer · à droite, haut ou bas, pour changer de vue", 38, UIFactory.TEXT, "body_bold")
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hint.add_theme_constant_override("outline_size", 10)
@@ -143,14 +147,11 @@ func _build_ui(player_name: String) -> void:
 
 
 func _process(delta: float) -> void:
-	# Caméra : glisser à droite (ou A / E au clavier).
-	var look := _touch.consume_look()
-	_yaw -= look.x * LOOK_SENS
-	_pitch = clampf(_pitch + look.y * LOOK_SENS, PITCH_MIN, PITCH_MAX)
-	if Input.is_physical_key_pressed(KEY_Q):
-		_yaw += KEY_LOOK_SPEED * delta
-	if Input.is_physical_key_pressed(KEY_E):
-		_yaw -= KEY_LOOK_SPEED * delta
+	# Vue : glisser vers le bas pour prendre de la hauteur, vers le haut pour voir l'horizon.
+	_swipe += _touch.consume_look().y
+	if absf(_swipe) >= SWIPE_STEP:
+		_change_view(int(signf(_swipe)))
+		_swipe = 0.0
 
 	# Déplacement : joystick + clavier (touches physiques : ZQSD sur un clavier AZERTY).
 	var v := _touch.move_vector
@@ -169,9 +170,8 @@ func _process(delta: float) -> void:
 	if amount < DEADZONE:
 		amount = 0.0
 	if amount > 0.0:
-		var forward := Vector3(-sin(_yaw), 0.0, -cos(_yaw))
-		var right := Vector3(cos(_yaw), 0.0, -sin(_yaw))
-		var dir := (forward * v.y + right * v.x).normalized()
+		# La caméra ne tourne pas : « haut » va toujours vers le fond de l'écran.
+		var dir := Vector3(v.x, 0.0, -v.y).normalized()
 		_player.position = Island.clamp_to_shore(_player.position + dir * WALK_SPEED * amount * delta)
 		var target := atan2(dir.x, dir.z) # le modèle regarde vers +Z
 		_model.rotation.y = lerp_angle(_model.rotation.y, target, 1.0 - exp(-12.0 * delta))
@@ -183,10 +183,23 @@ func _process(delta: float) -> void:
 func _update_camera(delta: float) -> void:
 	var target := _player.position + Vector3(0.0, CAM_HEIGHT, 0.0)
 	_cam_pivot.position = _cam_pivot.position.lerp(target, 1.0 - exp(-10.0 * delta))
-	_cam_pivot.rotation = Vector3(-_pitch, _yaw, 0.0)
+	var k := 1.0 - exp(-6.0 * delta)
+	_pitch = lerpf(_pitch, VIEWS[_view].x, k)
+	_distance = lerpf(_distance, VIEWS[_view].y, k)
+	_cam_pivot.rotation = Vector3(-_pitch, 0.0, 0.0)
+	_cam.position.z = _distance
+
+
+func _change_view(step: int) -> void:
+	_view = clampi(_view + step, 0, VIEWS.size() - 1)
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo:
+		if event.physical_keycode == KEY_Q:
+			_change_view(1)
+		elif event.physical_keycode == KEY_E:
+			_change_view(-1)
 	if event.is_action_pressed("ui_cancel"):
 		_leave()
 

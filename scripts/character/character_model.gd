@@ -15,6 +15,11 @@ const UPPER_PIVOT := Vector3(0.0, 0.33, 0.0)
 ## Centre du nez dans le GLB (pivot pour le redimensionner).
 const NOSE_CENTER := Vector3(0.0, 0.92, 0.229)
 ## Hauteur (y) des yeux par rapport au centre de la tête.
+## Articulations (coordonnées du modèle) : hanches et épaules, pour animer jambes et bras.
+const HIP_L := Vector3(-0.075, 0.385, 0.0)
+const HIP_R := Vector3(0.075, 0.385, 0.0)
+const SHOULDER_L := Vector3(-0.225, 0.52, 0.02)
+const SHOULDER_R := Vector3(0.225, 0.52, 0.02)
 const EYE_Y := -0.02
 const EYE_X := 0.125
 const EYE_SCALES := [0.85, 1.0, 1.2]
@@ -53,8 +58,12 @@ var _glasses_root: Node3D
 var _nose_pivot: Node3D
 var _eye_scale := 1.0
 var _skirt: MeshInstance3D
-var _sleeves: MeshInstance3D
-var _legs: MeshInstance3D
+var _sleeve_meshes: Array[MeshInstance3D] = []
+var _leg_meshes: Array[MeshInstance3D] = []
+var _leg_l: Node3D
+var _leg_r: Node3D
+var _arm_l: Node3D
+var _arm_r: Node3D
 var _eye_nodes: Array[Node3D] = []
 
 var _time := 0.0
@@ -119,15 +128,40 @@ func _process(delta: float) -> void:
 	_upper.scale = Vector3(1.0 + 0.006 * breath, 1.0 + 0.014 * breath, 1.0)
 	_head.position.y = HEAD_CENTER.y + 0.006 * breath
 	_update_blink(delta)
-	if walk_amount > 0.01:
-		_walk_t += delta * (8.0 + 4.0 * walk_amount)
-		_body_root.position.y = absf(sin(_walk_t)) * 0.04 * walk_amount
-		_body_root.rotation.z = sin(_walk_t) * 0.05 * walk_amount
+	_animate_limbs(delta)
+
+
+## Cycle de marche : jambes et bras en opposition, torse qui se tord un peu,
+## petit rebond du corps. Au repos : léger balancement des bras.
+## (rotation.x négative = membre qui part vers l'avant, le modèle regarde vers +Z)
+func _animate_limbs(delta: float) -> void:
+	var w := walk_amount
+	if w > 0.01:
+		_walk_t += delta * (7.0 + 3.0 * w)
 		_was_walking = true
-	elif _was_walking:
-		_body_root.position.y = 0.0
-		_body_root.rotation.z = 0.0
-		_was_walking = false
+		var sn := sin(_walk_t)
+		var cs := cos(_walk_t)
+		_leg_l.rotation.x = -sn * 0.7 * w
+		_leg_r.rotation.x = sn * 0.7 * w
+		_leg_l.position.y = HIP_L.y + maxf(0.0, cs) * 0.025 * w
+		_leg_r.position.y = HIP_R.y + maxf(0.0, -cs) * 0.025 * w
+		_arm_l.rotation.x = sn * 0.6 * w
+		_arm_r.rotation.x = -sn * 0.6 * w
+		_upper.rotation.y = -sn * 0.10 * w
+		_body_root.position.y = absf(cs) * 0.035 * w
+		_body_root.rotation.z = sn * 0.03 * w
+	else:
+		if _was_walking:
+			_was_walking = false
+			_leg_l.rotation.x = 0.0
+			_leg_r.rotation.x = 0.0
+			_leg_l.position.y = HIP_L.y
+			_leg_r.position.y = HIP_R.y
+			_upper.rotation.y = 0.0
+			_body_root.position.y = 0.0
+			_body_root.rotation.z = 0.0
+		_arm_l.rotation.x = sin(_time * 1.3) * 0.03
+		_arm_r.rotation.x = sin(_time * 1.3 + 1.2) * 0.03
 
 
 func _update_blink(delta: float) -> void:
@@ -182,19 +216,25 @@ func _build() -> void:
 
 	# Meshes du GLB (on ne garde que la géométrie, les matériaux sont ceux du code)
 	var meshes := _load_base_meshes()
+	# Manches, pantalon et chaussures sont d'un seul bloc dans le GLB : on les coupe
+	# en deux (côté gauche / droit) pour pouvoir animer chaque bras et chaque jambe.
+	_split_part(meshes, "Sleeves", "SleevesL", "SleevesR")
+	_split_part(meshes, "Pants", "PantsL", "PantsR")
+	_split_part(meshes, "Shoes", "ShoesL", "ShoesR")
 
 	# Haut du corps (respire) : chemise, manches, mains
 	_upper = Node3D.new()
 	_upper.position = UPPER_PIVOT
 	_body_root.add_child(_upper)
 	_add_part(_upper, meshes, "Shirt", _top_mat, UPPER_PIVOT)
-	_sleeves = _add_part(_upper, meshes, "Sleeves", _skin_mat, UPPER_PIVOT)
-	_add_part(_upper, meshes, "HandL", _skin_mat, UPPER_PIVOT)
-	_add_part(_upper, meshes, "HandR", _skin_mat, UPPER_PIVOT)
+	_arm_l = _make_limb(_upper, UPPER_PIVOT, SHOULDER_L, meshes, ["SleevesL", "HandL"], [_skin_mat, _skin_mat])
+	_arm_r = _make_limb(_upper, UPPER_PIVOT, SHOULDER_R, meshes, ["SleevesR", "HandR"], [_skin_mat, _skin_mat])
+	_sleeve_meshes = [_arm_l.get_child(0) as MeshInstance3D, _arm_r.get_child(0) as MeshInstance3D]
 
 	# Bas du corps
-	_legs = _add_part(_body_root, meshes, "Pants", _pants_mat)
-	_add_part(_body_root, meshes, "Shoes", _shoe_mat)
+	_leg_l = _make_limb(_body_root, Vector3.ZERO, HIP_L, meshes, ["PantsL", "ShoesL"], [_pants_mat, _shoe_mat])
+	_leg_r = _make_limb(_body_root, Vector3.ZERO, HIP_R, meshes, ["PantsR", "ShoesR"], [_pants_mat, _shoe_mat])
+	_leg_meshes = [_leg_l.get_child(0) as MeshInstance3D, _leg_r.get_child(0) as MeshInstance3D]
 
 	# Jupe (style « Robe ») : par-dessus les jambes, sous la chemise
 	var skirt_mesh := CylinderMesh.new()
@@ -230,6 +270,51 @@ func _build() -> void:
 	# à la tête un peu carrée du GLB.
 	_hair_root.scale = Vector3(0.92, 0.82, 0.85)
 	_head.add_child(_hair_root)
+
+
+## Articulation : un pivot placé en `joint`, qui porte les pièces `parts` (déjà positionnées
+## comme dans le modèle). `parent_origin` = point du modèle placé à l'origine du parent.
+func _make_limb(parent: Node3D, parent_origin: Vector3, joint: Vector3, meshes: Dictionary, parts: Array, mats: Array) -> Node3D:
+	var pivot := Node3D.new()
+	pivot.position = joint - parent_origin
+	parent.add_child(pivot)
+	for i in parts.size():
+		_add_part(pivot, meshes, str(parts[i]), mats[i], joint)
+	return pivot
+
+
+## Coupe la pièce `src` en deux selon le signe de x : gauche (x < 0) et droite (x > 0).
+func _split_part(meshes: Dictionary, src: String, name_l: String, name_r: String) -> void:
+	if not meshes.has(src):
+		return
+	var mesh: Mesh = meshes[src]
+	var arrays := mesh.surface_get_arrays(0)
+	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var idx := PackedInt32Array()
+	var raw = arrays[Mesh.ARRAY_INDEX]
+	if raw is PackedInt32Array and raw.size() > 0:
+		idx = raw
+	else:
+		for i in verts.size():
+			idx.append(i)
+	var left := PackedInt32Array()
+	var right := PackedInt32Array()
+	for i in range(0, idx.size() - 2, 3):
+		var cx := (verts[idx[i]].x + verts[idx[i + 1]].x + verts[idx[i + 2]].x) / 3.0
+		if cx < 0.0:
+			left.append(idx[i])
+			left.append(idx[i + 1])
+			left.append(idx[i + 2])
+		else:
+			right.append(idx[i])
+			right.append(idx[i + 1])
+			right.append(idx[i + 2])
+	for side in [[name_l, left], [name_r, right]]:
+		var a := arrays.duplicate()
+		a[Mesh.ARRAY_INDEX] = side[1]
+		var m := ArrayMesh.new()
+		m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
+		meshes[side[0]] = m
 
 
 ## Charge le GLB et renvoie {nom: Mesh}.
@@ -491,9 +576,11 @@ func _apply_nose(style: int) -> void:
 
 func _apply_top(style: int) -> void:
 	# 0 = T-shirt (bras nus), 1 = Pull (manches longues), 2 = Robe (jupe, jambes nues)
-	_sleeves.material_override = _top_mat if style == 1 else _skin_mat
+	for m in _sleeve_meshes:
+		m.material_override = _top_mat if style == 1 else _skin_mat
 	_skirt.visible = style == 2
-	_legs.material_override = _skin_mat if style == 2 else _pants_mat
+	for m in _leg_meshes:
+		m.material_override = _skin_mat if style == 2 else _pants_mat
 
 
 # --- Utilitaires ---------------------------------------------------------------

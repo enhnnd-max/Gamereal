@@ -176,7 +176,8 @@ func _animate_limbs(delta: float) -> void:
 	# en courant il décolle à chaque foulée et s'écrase un peu à la réception.
 	var walk_y := -HIP_L.y * (1.0 - cos(angle_l))
 	var run_y := absf(sn) * 0.085 - 0.025
-	_body_root.position.y = lerpf(walk_y, run_y, run) * move
+	if _bounce_tween == null or not _bounce_tween.is_running(): # laisse jouer bounce()
+		_body_root.position.y = lerpf(walk_y, run_y, run) * move
 	var squash := (1.0 - absf(sn)) * 0.05 * run * move
 	_body_root.scale = Vector3(1.0 + squash * 0.6, 1.0 - squash, 1.0 + squash * 0.6)
 	_body_root.rotation.x = lerpf(0.04, 0.17, run) * move # penché en avant

@@ -135,6 +135,28 @@ void fragment() {
 }
 """
 
+const LEAF_WIND_CODE := """
+shader_type spatial;
+render_mode cull_disabled, diffuse_lambert, specular_disabled;
+uniform float wind_phase = 0.0;
+uniform float wind_strength = 0.045;
+varying vec4 leaf_color;
+void vertex() {
+	leaf_color = COLOR;
+	vec3 world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	float gust = sin(TIME * 1.05 + wind_phase + world.x * 0.31 + world.z * 0.24);
+	float flutter = cos(TIME * 1.7 + wind_phase * 1.3 + world.x * 0.72 - world.z * 0.53);
+	float bend = COLOR.a;
+	VERTEX.x += gust * wind_strength * bend;
+	VERTEX.z += flutter * wind_strength * 0.32 * bend;
+	VERTEX.y += max(gust, 0.0) * wind_strength * 0.10 * bend;
+}
+void fragment() {
+	ALBEDO = leaf_color.rgb;
+	ROUGHNESS = 0.92;
+}
+"""
+
 ## Arbres : (x, z, type, taille). Types : 0 = feuillu, 1 = cerisier.
 const TREES := [
 	[-3.2, -3.4, 1, 1.0], [3.4, -6.5, 0, 1.0], [-1.0, -9.5, 1, 0.9], [-7.5, -6.0, 0, 1.05],
@@ -351,39 +373,123 @@ func _tufts(size: Vector3, count: int, tuft: float, lift: float) -> ArrayMesh:
 	return st.commit()
 
 
+## Feuille volumétrique pointue, fusionnée dans le maillage de couronne.
+func _append_leaf(st: SurfaceTool, origin: Vector3, basis: Basis, length: float, width: float, color: Color, bend: float) -> void:
+	const LONG_STEPS := 6
+	const RING_SIDES := 6
+	for segment in LONG_STEPS:
+		var t0 := float(segment) / LONG_STEPS
+		var t1 := float(segment + 1) / LONG_STEPS
+		for side in RING_SIDES:
+			var a0 := TAU * side / RING_SIDES
+			var a1 := TAU * (side + 1) / RING_SIDES
+			var p00 := _leaf_point(t0, a0, origin, basis, length, width)
+			var p01 := _leaf_point(t0, a1, origin, basis, length, width)
+			var p10 := _leaf_point(t1, a0, origin, basis, length, width)
+			var p11 := _leaf_point(t1, a1, origin, basis, length, width)
+			var leaf_tint := Color(color.r, color.g, color.b, bend)
+			st.set_color(leaf_tint)
+			st.add_vertex(p00)
+			st.add_vertex(p10)
+			st.add_vertex(p11)
+			st.add_vertex(p00)
+			st.add_vertex(p11)
+			st.add_vertex(p01)
+
+
+func _leaf_point(t: float, angle: float, origin: Vector3, basis: Basis, length: float, width: float) -> Vector3:
+	var taper := sin(PI * t)
+	var local := Vector3(length * t, cos(angle) * width * 0.5 * taper, sin(angle) * 0.038 * taper)
+	return origin + basis * local
+
+
+## Trois étages de feuilles et de cœurs ellipsoïdaux donnent une silhouette en relief.
+func _leaf_canopy_mesh(palette: Array) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var tiers := [
+		[3.55, 0.56, 0.60, 18, 0.66, 0.39],
+		[2.96, 0.84, 0.92, 26, 0.73, 0.44],
+		[2.38, 1.02, 1.10, 34, 0.78, 0.48],
+	]
+	for tier_index in tiers.size():
+		var tier: Array = tiers[tier_index]
+		var y := float(tier[0])
+		var rx := float(tier[1])
+		var rz := float(tier[2])
+		var count := int(tier[3])
+		for i in count:
+			var angle := TAU * (float(i) + 0.19 * (tier_index % 2)) / count + _rng.randf_range(-0.055, 0.055)
+			var direction := Vector3(cos(angle), -_rng.randf_range(0.12, 0.26), sin(angle)).normalized()
+			var width_axis := (Vector3.UP - direction * direction.dot(Vector3.UP)).normalized()
+			var depth_axis := direction.cross(width_axis).normalized()
+			var basis := Basis(direction, width_axis, depth_axis)
+			basis = basis * Basis(Vector3.RIGHT, _rng.randf_range(-0.78, 0.78))
+			var root := Vector3(cos(angle) * rx * 0.48, y + _rng.randf_range(-0.13, 0.13), sin(angle) * rz * 0.48)
+			var color_pick := _rng.randf()
+			var color: Color = palette[1] if color_pick < 0.62 else palette[2] if color_pick < 0.88 else palette[0]
+			var sway_weight := 0.45 + tier_index * 0.20
+			_append_leaf(st, root, basis, float(tier[4]) * _rng.randf_range(0.88, 1.12), float(tier[5]) * _rng.randf_range(0.82, 1.12), color, sway_weight)
+	st.index()
+	st.generate_normals()
+	return st.commit()
+
+
+func _canopy_core_mesh() -> ArrayMesh:
+	var ball := _ball(16, 8)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var cores := [
+		[Vector3(0.66, 0.62, 0.68), 3.48],
+		[Vector3(0.97, 0.69, 0.98), 2.94],
+		[Vector3(1.16, 0.66, 1.18), 2.37],
+	]
+	for core_data in cores:
+		var size: Vector3 = core_data[0]
+		var position := Vector3(0.0, float(core_data[1]), 0.0)
+		st.append_from(ball, 0, Transform3D(Basis.from_scale(size), position))
+	return st.commit()
+
+
 func _build_plants() -> void:
-	# Pour chaque type (feuillu, cerisier) : couleur du cœur, des touffes, des reflets.
+	# Feuillus et cerisiers partagent la forme, mais gardent chacun leur palette.
 	var palettes := [
 		[Color("#4E8530"), Color("#6FA83B"), Color("#97C34C")],
 		[Color("#E79AA4"), Color("#F7B9BD"), Color("#FFDCDA")],
 	]
 	var core := _ball(16, 8)
-	var crown := _tufts(Vector3(1.15, 0.95, 1.15), 70, 0.34, 0.0)
-	var blooms := _tufts(Vector3(1.30, 1.08, 1.30), 46, 0.17, 0.08)
+	var canopy_cores := _canopy_core_mesh()
+	var canopies := [_leaf_canopy_mesh(palettes[0]), _leaf_canopy_mesh(palettes[1])]
 	var bush := _tufts(Vector3(0.55, 0.40, 0.55), 36, 0.22, 0.0)
 	var bush_top := _tufts(Vector3(0.64, 0.50, 0.64), 22, 0.11, 0.05)
 
 	var trunk := CylinderMesh.new()
-	trunk.top_radius = 0.22
-	trunk.bottom_radius = 0.34
-	trunk.height = 1.7
-	trunk.radial_segments = 12
+	trunk.top_radius = 0.17
+	trunk.bottom_radius = 0.31
+	trunk.height = 1.72
+	trunk.radial_segments = 10
 	var root := _ball(10, 5)
 	var bark := _flat_mat(Color("#96602F"))
+	var leaf_shader := Shader.new()
+	leaf_shader.code = LEAF_WIND_CODE
 
 	for t in TREES:
-		var pal: Array = palettes[t[2]]
+		var tree_type := int(t[2])
+		var pal: Array = palettes[tree_type]
 		var tree := _add_prop(Vector3(t[0], 0.0, t[1]))
 		tree.scale = Vector3.ONE * float(t[3])
-		_add_mesh(tree, trunk, bark, Vector3(0.0, 0.85, 0.0))
+		_add_mesh(tree, trunk, bark, Vector3(0.0, 0.86, 0.0))
 		for i in 4:
-			var a := TAU * i / 4.0 + 0.6
-			var foot := _add_mesh(tree, root, bark, Vector3(cos(a) * 0.27, 0.05, sin(a) * 0.27))
-			foot.scale = Vector3(0.19, 0.14, 0.19)
-		var heart := _add_mesh(tree, core, _flat_mat(pal[0]), Vector3(0.0, 2.25, 0.0))
-		heart.scale = Vector3(1.1, 0.92, 1.1)
-		_add_mesh(tree, crown, _flat_mat(pal[1]), Vector3(0.0, 2.25, 0.0))
-		_add_mesh(tree, blooms, _flat_mat(pal[2]), Vector3(0.0, 2.25, 0.0))
+			var a := TAU * i / 4.0 + 0.35
+			var foot := _add_mesh(tree, root, bark, Vector3(sin(a) * 0.22, 0.08, cos(a) * 0.22))
+			foot.scale = Vector3(0.16, 0.12, 0.39)
+			foot.rotation.y = a
+		_add_mesh(tree, canopy_cores, _flat_mat(pal[0]))
+		var leaf_mat := ShaderMaterial.new()
+		leaf_mat.shader = leaf_shader
+		leaf_mat.set_shader_parameter("wind_phase", _rng.randf_range(0.0, TAU))
+		leaf_mat.set_shader_parameter("wind_strength", _rng.randf_range(0.035, 0.052))
+		_add_mesh(tree, canopies[tree_type], leaf_mat)
 		_obstacles.append(Vector3(t[0], t[1], 0.38 * float(t[3])))
 
 	for b in BUSHES:

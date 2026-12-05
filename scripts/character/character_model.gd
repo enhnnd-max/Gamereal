@@ -226,10 +226,10 @@ func _build_skirt_mesh(leg_centers: Array[Vector3]) -> ArrayMesh:
 	for ring in range(SKIRT_RINGS - 1):
 		var t0 := float(ring) / float(SKIRT_RINGS - 1)
 		var t1 := float(ring + 1) / float(SKIRT_RINGS - 1)
-		var y0 := lerpf(-0.13, 0.13, t0)
-		var y1 := lerpf(-0.13, 0.13, t1)
-		var r0 := lerpf(0.27, 0.145, t0)
-		var r1 := lerpf(0.27, 0.145, t1)
+		var y0 := lerpf(-0.18, 0.18, t0)
+		var y1 := lerpf(-0.18, 0.18, t1)
+		var r0 := lerpf(0.24, 0.195, t0)
+		var r1 := lerpf(0.24, 0.195, t1)
 		for segment in SKIRT_SEGMENTS:
 			var a0 := TAU * float(segment) / SKIRT_SEGMENTS
 			var a1 := TAU * float(segment + 1) / SKIRT_SEGMENTS
@@ -346,8 +346,8 @@ func _build() -> void:
 	_foot_r = _make_limb(_leg_r, HIP_R, Vector3(HIP_R.x, ANKLE_Y, 0.0), meshes, ["ShoesR"], [_shoe_mat])
 	_leg_meshes = [_leg_l.get_child(0) as MeshInstance3D, _leg_r.get_child(0) as MeshInstance3D]
 
-	# Jupe ajustée aux dimensions d'origine, rattachée au buste pour ne pas s'en séparer.
-	_skirt = _add(_upper, ArrayMesh.new(), _skirt_mat, Vector3(0, 0.25 - UPPER_PIVOT.y, 0), Vector3(1.0, 1.0, 0.80))
+	# Taille remontée sous le buste, ourlet contenu ; jupe solidaire du haut.
+	_skirt = _add(_upper, ArrayMesh.new(), _skirt_mat, Vector3(0, 0.30 - UPPER_PIVOT.y, 0), Vector3(1.0, 1.0, 0.82))
 	_skirt.name = "DeformingDressSkirt"
 
 	# Tête : géométrie du GLB + joues et bouche en code ; yeux et cheveux à part

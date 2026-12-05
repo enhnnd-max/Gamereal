@@ -165,8 +165,6 @@ func _animate_limbs(delta: float) -> void:
 	_leg_r.rotation.x = angle_r
 	_leg_l.position.y = HIP_L.y + maxf(0.0, cs) * lift
 	_leg_r.position.y = HIP_R.y + maxf(0.0, -cs) * lift
-	if _wearing_dress:
-		_update_skirt_collision()
 	# Pieds : à plat à l'appui, pointe vers le bas quand ils quittent le sol.
 	_foot_l.rotation.x = -angle_l * 0.7 + maxf(0.0, cs) * 0.5 * run * move
 	_foot_r.rotation.x = -angle_r * 0.7 + maxf(0.0, -cs) * 0.5 * run * move
@@ -195,6 +193,8 @@ func _animate_limbs(delta: float) -> void:
 	_head.rotation.x = -0.08 * run * move
 	_head.rotation.z = -sn * 0.035 * move
 	_head.position.y += sin(_walk_t * 2.0 - 1.2) * lerpf(0.008, 0.018, run) * move
+	if _wearing_dress:
+		_update_skirt_collision()
 
 
 ## Capsule de collision échantillonnée le long de chaque jambe ; les sommets de la jupe
@@ -218,10 +218,10 @@ func _build_skirt_mesh(leg_centers: Array[Vector3]) -> ArrayMesh:
 	for ring in range(SKIRT_RINGS - 1):
 		var t0 := float(ring) / float(SKIRT_RINGS - 1)
 		var t1 := float(ring + 1) / float(SKIRT_RINGS - 1)
-		var y0 := lerpf(-0.21, 0.18, t0)
-		var y1 := lerpf(-0.21, 0.18, t1)
-		var r0 := lerpf(0.32, 0.21, t0)
-		var r1 := lerpf(0.32, 0.21, t1)
+		var y0 := lerpf(-0.13, 0.13, t0)
+		var y1 := lerpf(-0.13, 0.13, t1)
+		var r0 := lerpf(0.27, 0.145, t0)
+		var r1 := lerpf(0.27, 0.145, t1)
 		for segment in SKIRT_SEGMENTS:
 			var a0 := TAU * float(segment) / SKIRT_SEGMENTS
 			var a1 := TAU * float(segment + 1) / SKIRT_SEGMENTS
@@ -338,8 +338,8 @@ func _build() -> void:
 	_foot_r = _make_limb(_leg_r, HIP_R, Vector3(HIP_R.x, ANKLE_Y, 0.0), meshes, ["ShoesR"], [_shoe_mat])
 	_leg_meshes = [_leg_l.get_child(0) as MeshInstance3D, _leg_r.get_child(0) as MeshInstance3D]
 
-	# Jupe en maillage suffisamment subdivisé pour se déformer au contact des jambes.
-	_skirt = _add(_body_root, ArrayMesh.new(), _skirt_mat, Vector3(0, 0.27, 0), Vector3(1.0, 1.0, 0.90))
+	# Jupe ajustée aux dimensions d'origine, rattachée au buste pour ne pas s'en séparer.
+	_skirt = _add(_upper, ArrayMesh.new(), _skirt_mat, Vector3(0, 0.25 - UPPER_PIVOT.y, 0), Vector3(1.0, 1.0, 0.80))
 	_skirt.mesh = _build_skirt_mesh([])
 
 	# Tête : géométrie du GLB + joues et bouche en code ; yeux et cheveux à part

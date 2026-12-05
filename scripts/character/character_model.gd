@@ -37,6 +37,7 @@ var _skin_mat: StandardMaterial3D
 var _hair_mat: StandardMaterial3D
 var _eye_mat: StandardMaterial3D
 var _top_mat: StandardMaterial3D
+var _skirt_mat: StandardMaterial3D
 var _pants_mat: StandardMaterial3D
 var _shoe_mat: StandardMaterial3D
 var _dark_mat: StandardMaterial3D
@@ -104,6 +105,7 @@ func apply(app: Dictionary) -> void:
 	_brow_mat.albedo_color = hair.darkened(0.25)
 	_eye_mat.albedo_color = CharacterOptions.colors_for("eye_color")[a["eye_color"]]
 	_top_mat.albedo_color = CharacterOptions.colors_for("top_color")[a["top_color"]]
+	_skirt_mat.albedo_color = _top_mat.albedo_color
 	_frame_mat.albedo_color = glasses
 	_lens_tint_mat.albedo_color = Color(glasses.r, glasses.g, glasses.b, 0.55)
 	_eye_scale = float(EYE_SCALES[int(a["eye_size"])])
@@ -280,6 +282,8 @@ func _build() -> void:
 	_eye_mat = _new_mat(Color.WHITE)
 	_eye_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	_top_mat = _new_mat(Color.WHITE)
+	_skirt_mat = _top_mat.duplicate() as StandardMaterial3D
+	_skirt_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	_pants_mat = _new_mat(PANTS)
 	_shoe_mat = _new_mat(SHOES)
 	_dark_mat = _new_mat(MOUTH)
@@ -331,7 +335,7 @@ func _build() -> void:
 	_leg_meshes = [_leg_l.get_child(0) as MeshInstance3D, _leg_r.get_child(0) as MeshInstance3D]
 
 	# Jupe en maillage suffisamment subdivisé pour se déformer au contact des jambes.
-	_skirt = _add(_body_root, ArrayMesh.new(), _top_mat, Vector3(0, 0.25, 0), Vector3(1.0, 1.0, 0.88))
+	_skirt = _add(_body_root, ArrayMesh.new(), _skirt_mat, Vector3(0, 0.25, 0), Vector3(1.0, 1.0, 0.88))
 	_skirt.mesh = _build_skirt_mesh([])
 
 	# Tête : géométrie du GLB + joues et bouche en code ; yeux et cheveux à part

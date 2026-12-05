@@ -6,6 +6,8 @@ extends Node3D
 ## Il regarde vers +Z, les pieds sont à y = 0 (taille ≈ 1,2). Animations : respiration,
 ## clignement des yeux, petit rebond (bounce()).
 
+const FULL_SPEED := 3.4 # vitesse (m/s) quand walk_amount vaut 1
+const ANKLE_Y := 0.08
 const BASE_SCENE := "res://assets/models/character_base.glb"
 
 ## Centre de la tête dans le GLB (coordonnées du modèle).
@@ -62,6 +64,8 @@ var _sleeve_meshes: Array[MeshInstance3D] = []
 var _leg_meshes: Array[MeshInstance3D] = []
 var _leg_l: Node3D
 var _leg_r: Node3D
+var _foot_l: Node3D
+var _foot_r: Node3D
 var _arm_l: Node3D
 var _arm_r: Node3D
 var _eye_nodes: Array[Node3D] = []
@@ -73,7 +77,6 @@ var _bounce_tween: Tween
 ## 0 = immobile, 1 = marche à pleine vitesse (petit rebond et balancement du corps).
 var walk_amount := 0.0
 var _walk_t := 0.0
-var _was_walking := false
 
 
 static func create(app: Dictionary) -> CharacterModel:
@@ -131,37 +134,58 @@ func _process(delta: float) -> void:
 	_animate_limbs(delta)
 
 
-## Cycle de marche : jambes et bras en opposition, torse qui se tord un peu,
-## petit rebond du corps. Au repos : léger balancement des bras.
+## Marche et course dans le style Animal Crossing. La cadence suit la vitesse réelle pour que
+## les pieds ne glissent pas. Joystick peu poussé : marche ; à fond : petite course bondissante.
 ## (rotation.x négative = membre qui part vers l'avant, le modèle regarde vers +Z)
 func _animate_limbs(delta: float) -> void:
 	var w := walk_amount
+	var move := smoothstep(0.0, 0.3, w) # 0 = au repos, 1 = en mouvement
+	var run := smoothstep(0.5, 0.9, w) # 0 = marche, 1 = course
 	if w > 0.01:
-		_walk_t += delta * (7.0 + 3.0 * w)
-		_was_walking = true
-		var sn := sin(_walk_t)
-		var cs := cos(_walk_t)
-		_leg_l.rotation.x = -sn * 0.7 * w
-		_leg_r.rotation.x = sn * 0.7 * w
-		_leg_l.position.y = HIP_L.y + maxf(0.0, cs) * 0.025 * w
-		_leg_r.position.y = HIP_R.y + maxf(0.0, -cs) * 0.025 * w
-		_arm_l.rotation.x = sn * 0.6 * w
-		_arm_r.rotation.x = -sn * 0.6 * w
-		_upper.rotation.y = -sn * 0.10 * w
-		_body_root.position.y = absf(cs) * 0.035 * w
-		_body_root.rotation.z = sn * 0.03 * w
+		# Une demi-période = un pas ; la foulée s'allonge en courant.
+		var stride := lerpf(0.42, 0.80, run)
+		_walk_t = fmod(_walk_t + delta * PI * maxf(w * FULL_SPEED, 1.0) / stride, TAU)
 	else:
-		if _was_walking:
-			_was_walking = false
-			_leg_l.rotation.x = 0.0
-			_leg_r.rotation.x = 0.0
-			_leg_l.position.y = HIP_L.y
-			_leg_r.position.y = HIP_R.y
-			_upper.rotation.y = 0.0
-			_body_root.position.y = 0.0
-			_body_root.rotation.z = 0.0
-		_arm_l.rotation.x = sin(_time * 1.3) * 0.03
-		_arm_r.rotation.x = sin(_time * 1.3 + 1.2) * 0.03
+		_walk_t = 0.0
+	var sn := sin(_walk_t)
+	var cs := cos(_walk_t)
+
+	# Jambes : balancement, genou « levé » quand la jambe revient vers l'avant.
+	var leg_swing := lerpf(0.55, 0.95, run) * move
+	var lift := lerpf(0.045, 0.11, run) * move
+	var angle_l := -sn * leg_swing
+	var angle_r := sn * leg_swing
+	_leg_l.rotation.x = angle_l
+	_leg_r.rotation.x = angle_r
+	_leg_l.position.y = HIP_L.y + maxf(0.0, cs) * lift
+	_leg_r.position.y = HIP_R.y + maxf(0.0, -cs) * lift
+	# Pieds : à plat à l'appui, pointe vers le bas quand ils quittent le sol.
+	_foot_l.rotation.x = -angle_l * 0.7 + maxf(0.0, cs) * 0.5 * run * move
+	_foot_r.rotation.x = -angle_r * 0.7 + maxf(0.0, -cs) * 0.5 * run * move
+
+	# Bras : opposés aux jambes, écartés et ramenés vers l'arrière en courant.
+	var arm_swing := lerpf(0.55, 0.9, run) * move
+	var idle := (1.0 - move) * 0.03
+	_arm_l.rotation.x = sn * arm_swing + 0.25 * run + sin(_time * 1.3) * idle
+	_arm_r.rotation.x = -sn * arm_swing + 0.25 * run + sin(_time * 1.3 + 1.2) * idle
+	var spread := (0.10 + 0.28 * run) * move
+	_arm_l.rotation.z = -spread
+	_arm_r.rotation.z = spread
+
+	# Corps : en marchant il descend quand les jambes s'écartent (pieds au sol) ;
+	# en courant il décolle à chaque foulée et s'écrase un peu à la réception.
+	var walk_y := -HIP_L.y * (1.0 - cos(angle_l))
+	var run_y := absf(sn) * 0.085 - 0.025
+	_body_root.position.y = lerpf(walk_y, run_y, run) * move
+	var squash := (1.0 - absf(sn)) * 0.05 * run * move
+	_body_root.scale = Vector3(1.0 + squash * 0.6, 1.0 - squash, 1.0 + squash * 0.6)
+	_body_root.rotation.x = lerpf(0.04, 0.17, run) * move # penché en avant
+	_body_root.rotation.z = sn * lerpf(0.055, 0.035, run) * move # dandinement
+	_upper.rotation.y = -sn * lerpf(0.10, 0.18, run) * move
+	# La tête compense le buste et rebondit avec un léger retard.
+	_head.rotation.x = -0.08 * run * move
+	_head.rotation.z = -sn * 0.035 * move
+	_head.position.y += sin(_walk_t * 2.0 - 1.2) * lerpf(0.008, 0.018, run) * move
 
 
 func _update_blink(delta: float) -> void:
@@ -232,8 +256,11 @@ func _build() -> void:
 	_sleeve_meshes = [_arm_l.get_child(0) as MeshInstance3D, _arm_r.get_child(0) as MeshInstance3D]
 
 	# Bas du corps
-	_leg_l = _make_limb(_body_root, Vector3.ZERO, HIP_L, meshes, ["PantsL", "ShoesL"], [_pants_mat, _shoe_mat])
-	_leg_r = _make_limb(_body_root, Vector3.ZERO, HIP_R, meshes, ["PantsR", "ShoesR"], [_pants_mat, _shoe_mat])
+	_leg_l = _make_limb(_body_root, Vector3.ZERO, HIP_L, meshes, ["PantsL"], [_pants_mat])
+	_leg_r = _make_limb(_body_root, Vector3.ZERO, HIP_R, meshes, ["PantsR"], [_pants_mat])
+	# Chevilles : les chaussures pivotent à part.
+	_foot_l = _make_limb(_leg_l, HIP_L, Vector3(HIP_L.x, ANKLE_Y, 0.0), meshes, ["ShoesL"], [_shoe_mat])
+	_foot_r = _make_limb(_leg_r, HIP_R, Vector3(HIP_R.x, ANKLE_Y, 0.0), meshes, ["ShoesR"], [_shoe_mat])
 	_leg_meshes = [_leg_l.get_child(0) as MeshInstance3D, _leg_r.get_child(0) as MeshInstance3D]
 
 	# Jupe (style « Robe ») : par-dessus les jambes, sous la chemise

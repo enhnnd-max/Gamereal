@@ -117,6 +117,8 @@ func apply(app: Dictionary) -> void:
 	_build_glasses(int(a["glasses_style"]))
 	_apply_nose(int(a["nose_style"]))
 	_apply_top(int(a["top_style"]))
+	if _wearing_dress and is_inside_tree():
+		_update_skirt_collision()
 
 
 ## Petit saut joyeux.
@@ -129,6 +131,12 @@ func bounce() -> void:
 	_bounce_tween = create_tween()
 	_bounce_tween.tween_property(_body_root, "position:y", 0.07, 0.12).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	_bounce_tween.tween_property(_body_root, "position:y", 0.0, 0.25).set_trans(Tween.TRANS_BOUNCE).set_ease(Tween.EASE_OUT)
+
+
+func _ready() -> void:
+	# Construire directement la jupe déformée une fois les transforms mondiales valides.
+	if _wearing_dress:
+		_update_skirt_collision()
 
 
 func _process(delta: float) -> void:
@@ -340,7 +348,7 @@ func _build() -> void:
 
 	# Jupe ajustée aux dimensions d'origine, rattachée au buste pour ne pas s'en séparer.
 	_skirt = _add(_upper, ArrayMesh.new(), _skirt_mat, Vector3(0, 0.25 - UPPER_PIVOT.y, 0), Vector3(1.0, 1.0, 0.80))
-	_skirt.mesh = _build_skirt_mesh([])
+	_skirt.name = "DeformingDressSkirt"
 
 	# Tête : géométrie du GLB + joues et bouche en code ; yeux et cheveux à part
 	_head = Node3D.new()

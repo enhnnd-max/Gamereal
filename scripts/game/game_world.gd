@@ -193,6 +193,7 @@ func _build_ui(player_name: String) -> void:
 
 
 func _build_inventory(root: Control, shell_count: int) -> void:
+	# Bouton permanent, comme l’accès à la poche dans Animal Crossing.
 	_inventory_button = UIFactory.make_round_button("bag", UIFactory.CREAM_BTN, UIFactory.CREAM_LIP, 88.0)
 	_inventory_button.pressed.connect(_toggle_inventory)
 	root.add_child(_inventory_button)
@@ -203,49 +204,40 @@ func _build_inventory(root: Control, shell_count: int) -> void:
 	_inventory_button.offset_bottom = 140.0
 	_touch.ignore_controls.append(_inventory_button)
 
+	# Grande poche ovale : fermée au départ, vide jusqu’au premier ramassage.
 	_inventory_bubble = Control.new()
-	_inventory_bubble.custom_minimum_size = Vector2(190, 145)
-	_inventory_bubble.visible = false
 	root.add_child(_inventory_bubble)
-	_inventory_bubble.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	_inventory_bubble.offset_left = -250.0
-	_inventory_bubble.offset_top = 28.0
-	_inventory_bubble.offset_right = -60.0
-	_inventory_bubble.offset_bottom = 173.0
-
-	# Petites pastilles derrière la grande bulle : silhouette de pensée.
-	for spec in [[Vector2(12, 98), 22.0], [Vector2(42, 120), 12.0]]:
-		var dot := Panel.new()
-		dot.position = spec[0]
-		dot.custom_minimum_size = Vector2(spec[1] * 2.0, spec[1] * 2.0)
-		var ds := StyleBoxFlat.new()
-		ds.bg_color = Color("#FFFDF8")
-		ds.set_corner_radius_all(int(spec[1]))
-		dot.add_theme_stylebox_override("panel", ds)
-		_inventory_bubble.add_child(dot)
+	_inventory_bubble.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_inventory_bubble.offset_left = -560.0
+	_inventory_bubble.offset_top = 105.0
+	_inventory_bubble.offset_right = 560.0
+	_inventory_bubble.offset_bottom = 610.0
+	_inventory_bubble.visible = false
 
 	var cloud := PanelContainer.new()
-	cloud.position = Vector2(28, 8)
-	cloud.custom_minimum_size = Vector2(154, 104)
-	var cloud_style := UIFactory.candy(Color("#FFFDF8"), UIFactory.CREAM_LIP, 48, 5.0, 4)
+	cloud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var cloud_style := UIFactory.candy(Color("#FFFBE8"), Color("#DCCEA4"), 210, 8.0, 6)
 	cloud.add_theme_stylebox_override("panel", cloud_style)
 	_inventory_bubble.add_child(cloud)
 
-	_inventory_slot = Button.new()
-	_inventory_slot.custom_minimum_size = Vector2(92, 92)
-	_inventory_slot.focus_mode = Control.FOCUS_NONE
-	_inventory_slot.add_theme_stylebox_override("normal", UIFactory.candy(UIFactory.BLUE, UIFactory.BLUE_LIP, 34, 4.0, 3))
-	_inventory_slot.add_theme_stylebox_override("hover", UIFactory.candy(UIFactory.BLUE.lightened(0.05), UIFactory.BLUE_LIP, 34, 4.0, 3))
-	_inventory_slot.add_theme_stylebox_override("pressed", UIFactory.candy(UIFactory.BLUE.darkened(0.04), UIFactory.BLUE_LIP, 34, 2.0, 3))
-	_inventory_slot.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
-	var shell_icon := IconRect.new()
-	shell_icon.kind = "shell"
-	shell_icon.color = UIFactory.TEXT
-	shell_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_inventory_slot.add_child(shell_icon)
-	shell_icon.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 18)
-	_inventory_slot.pressed.connect(_toggle_use_menu)
-	cloud.add_child(_inventory_slot)
+	var margin := MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 74)
+	margin.add_theme_constant_override("margin_top", 62)
+	margin.add_theme_constant_override("margin_right", 74)
+	margin.add_theme_constant_override("margin_bottom", 62)
+	cloud.add_child(margin)
+	var grid := GridContainer.new()
+	grid.columns = 8
+	grid.add_theme_constant_override("h_separation", 22)
+	grid.add_theme_constant_override("v_separation", 22)
+	margin.add_child(grid)
+
+	for i in 32:
+		if i == 0:
+			_inventory_slot = _make_inventory_slot()
+			grid.add_child(_inventory_slot)
+		else:
+			grid.add_child(_make_empty_inventory_slot())
 	_touch.ignore_controls.append(_inventory_slot)
 
 	_use_menu = PanelContainer.new()
@@ -253,22 +245,57 @@ func _build_inventory(root: Control, shell_count: int) -> void:
 	var menu_style := UIFactory.candy(Color("#FFFDF8"), UIFactory.CREAM_LIP, 34, 5.0, 4)
 	_use_menu.add_theme_stylebox_override("panel", menu_style)
 	root.add_child(_use_menu)
-	_use_menu.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	_use_menu.offset_left = -360.0
-	_use_menu.offset_top = 190.0
-	_use_menu.offset_right = -60.0
-	_use_menu.offset_bottom = 278.0
-	var use_button := UIFactory.make_icon_button("UTILISER", "", UIFactory.CREAM_BTN, UIFactory.CREAM_LIP, Vector2(300, 76), 30)
+	_use_menu.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_use_menu.offset_left = -190.0
+	_use_menu.offset_top = 625.0
+	_use_menu.offset_right = 190.0
+	_use_menu.offset_bottom = 715.0
+	var use_button := UIFactory.make_icon_button("UTILISER", "", UIFactory.CREAM_BTN, UIFactory.CREAM_LIP, Vector2(380, 82), 30)
 	use_button.disabled = true
 	_use_menu.add_child(use_button)
 	_touch.ignore_controls.append(_use_menu)
 	_refresh_inventory(shell_count)
 
 
+func _make_empty_inventory_slot() -> Control:
+	var slot := Panel.new()
+	slot.custom_minimum_size = Vector2(94, 74)
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color("#E9E4D1")
+	style.set_corner_radius_all(40)
+	slot.add_theme_stylebox_override("panel", style)
+	return slot
+
+
+func _make_inventory_slot() -> Button:
+	var slot := Button.new()
+	slot.custom_minimum_size = Vector2(94, 74)
+	slot.focus_mode = Control.FOCUS_NONE
+	slot.add_theme_stylebox_override("normal", UIFactory.candy(UIFactory.BLUE, UIFactory.BLUE_LIP, 34, 4.0, 3))
+	slot.add_theme_stylebox_override("hover", UIFactory.candy(UIFactory.BLUE.lightened(0.05), UIFactory.BLUE_LIP, 34, 4.0, 3))
+	slot.add_theme_stylebox_override("pressed", UIFactory.candy(UIFactory.BLUE.darkened(0.04), UIFactory.BLUE_LIP, 34, 2.0, 3))
+	slot.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	var shell_icon := IconRect.new()
+	shell_icon.kind = "shell"
+	shell_icon.color = UIFactory.TEXT
+	shell_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	slot.add_child(shell_icon)
+	shell_icon.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 14)
+	slot.pressed.connect(_toggle_use_menu)
+	return slot
+
+
 func _refresh_inventory(shell_count: int) -> void:
 	if _inventory_bubble == null:
 		return
-	_inventory_slot.visible = shell_count > 0
+	_inventory_slot.visible = true
+	_inventory_slot.disabled = shell_count <= 0
+	var icon := _inventory_slot.get_child(0) as Control
+	icon.visible = shell_count > 0
+	var empty_style := StyleBoxFlat.new()
+	empty_style.bg_color = Color("#E9E4D1")
+	empty_style.set_corner_radius_all(34)
+	_inventory_slot.add_theme_stylebox_override("normal", UIFactory.candy(UIFactory.BLUE, UIFactory.BLUE_LIP, 34, 4.0, 3) if shell_count > 0 else empty_style)
 	if shell_count <= 0:
 		_use_menu.visible = false
 

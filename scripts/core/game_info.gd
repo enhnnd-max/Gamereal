@@ -2,7 +2,7 @@ class_name GameInfo
 extends RefCounted
 ## Constantes globales du projet (nom provisoire, chemins de scènes).
 
-const TITLE := "Lumies"
+const TITLE := "Lumies TEST"
 
 const SCENE_LOADING := "res://scenes/boot/loading_screen.tscn"
 const SCENE_MAIN_MENU := "res://scenes/menus/main_menu.tscn"

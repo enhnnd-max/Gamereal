@@ -4,7 +4,7 @@ extends Node3D
 ## Caméra façon Animal Crossing : toujours orientée dans le même sens, elle suit le personnage.
 ## Glisser à droite vers le haut ou le bas change de vue. Clavier : ZQSD / flèches, A-E pour la vue.
 
-const Island := preload("res://scripts/game/island.gd")
+const Land := preload("res://scripts/game/land.gd")
 const WALK_SPEED := 3.4
 const CAM_HEIGHT := 0.42 # point visé : place les pieds un peu sous le milieu de l'écran
 ## Les trois vues d'Animal Crossing : ciel, normale, plongeante.
@@ -37,7 +37,7 @@ var _pitch: float = VIEWS[DEFAULT_VIEW]["pitch"]
 var _distance: float = VIEWS[DEFAULT_VIEW]["distance"]
 var _tilt: float = VIEWS[DEFAULT_VIEW]["tilt"]
 var _fov: float = VIEWS[DEFAULT_VIEW]["fov"]
-var _island: Island
+var _island: Land # le décor : route, forêt et ton terrain
 var _walk := 0.0
 var _leaving := false
 var _pickup_busy := false
@@ -59,8 +59,7 @@ func _ready() -> void:
 	_build_ui(str(data.get("name", "")))
 	var audio := get_node_or_null("/root/AudioManager")
 	if audio != null:
-		audio.start_island_ambience()
-		audio.update_island_ambience(_player.position)
+		audio.start_land_ambience()
 
 
 func _build_world() -> void:
@@ -92,12 +91,13 @@ func _build_world() -> void:
 	sun.directional_shadow_max_distance = 30.0
 	add_child(sun)
 
-	_island = Island.new()
+	_island = Land.new()
 	add_child(_island)
 
 
 func _build_player(app: Dictionary) -> void:
 	_player = Node3D.new()
+	_player.position = _island.spawn_position() # à l'entrée du terrain
 	add_child(_player)
 	_model = CharacterModel.create(app)
 	_model.rotation.y = PI # tourné dos à la caméra au départ
@@ -359,9 +359,6 @@ func _process(delta: float) -> void:
 	_model.walk_amount = _walk
 	_update_camera(delta)
 	_update_interaction()
-	var audio := get_node_or_null("/root/AudioManager")
-	if audio != null:
-		audio.update_island_ambience(_player.position)
 
 
 func _update_camera(delta: float) -> void:

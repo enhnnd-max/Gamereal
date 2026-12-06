@@ -19,6 +19,11 @@ func start_island_ambience() -> void:
 	_start_loop("sea", "res://assets/audio/sea.wav", -30.0)
 
 
+## Ambiance du terrain : un vent léger dans les arbres.
+func start_land_ambience() -> void:
+	_start_loop("wind", "res://assets/audio/wind.wav", -30.0)
+
+
 func stop_island_ambience() -> void:
 	for player in _ambient_players.values():
 		(player as AudioStreamPlayer).stop()

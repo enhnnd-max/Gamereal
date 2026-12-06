@@ -277,9 +277,10 @@ func _on_confirm() -> void:
 	var data: Dictionary = SaveManager.pending.duplicate()
 	data["appearance"] = _appearance.duplicate()
 	if SaveManager.save_slot(SaveManager.creating_slot, data):
+		SaveManager.playing_slot = SaveManager.creating_slot
 		SaveManager.pending = {}
 		SaveManager.creating_slot = -1
-		SceneManager.goto(GameInfo.SCENE_PLAY_MENU)
+		SceneManager.goto(GameInfo.SCENE_LAND_LISTING) # l'annonce du terrain, puis l'aventure
 	else:
 		_hint.text = "Oups, sauvegarde impossible. Réessaie."
 

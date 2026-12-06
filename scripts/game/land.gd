@@ -6,7 +6,7 @@ extends Node3D
 
 const Island := preload("res://scripts/game/island.gd")
 
-const CURVE := 0.014
+const CURVE := 0.0 # horizon droit (la courbure « rondin » façon Animal Crossing est coupée)
 const PLAYER_RADIUS := 0.28
 const ROAD_HALF := 3.6 # demi-largeur de la chaussée
 const FENCE_Z := -6.0 # clôture côté route
@@ -17,7 +17,7 @@ const BOUND_X := 60.0
 const ROAD_EDGE := 5.4 # limite praticable de chaque côté de la route
 const SPAWN := Vector3(0.0, 0.0, -8.0) # juste derrière le portail
 const SPAWN_CLEAR := Rect2(-3.2, -18.0, 6.4, 12.0) # allée dégagée devant l'entrée
-const GROUND_SIZE := 360.0
+const GROUND_SIZE := 1600.0
 
 ## Les trois boules d'un feuillu : (taille, hauteur).
 const CANOPY_CORES := [
@@ -222,8 +222,8 @@ func _build_ground() -> void:
 	_materials.append(mat)
 	var plane := PlaneMesh.new()
 	plane.size = Vector2(GROUND_SIZE, GROUND_SIZE)
-	plane.subdivide_width = 8
-	plane.subdivide_depth = 180 # un point tous les 2 m pour bien se courber
+	plane.subdivide_width = 1
+	plane.subdivide_depth = 1 # sol plat : pas besoin de découpage
 	var ground := MeshInstance3D.new()
 	ground.mesh = plane
 	ground.material_override = mat
@@ -313,6 +313,7 @@ func _build_forest() -> void:
 		x += cell
 
 	var palette := [Color("#3F7A2E"), Color("#4E8530"), Color("#5B9132"), Color("#6FA83B")]
+	_build_far_forest(palette)
 	var trunks := MultiMesh.new()
 	trunks.transform_format = MultiMesh.TRANSFORM_3D
 	trunks.mesh = trunk
@@ -338,6 +339,39 @@ func _build_forest() -> void:
 	canopy_node.multimesh = canopies
 	canopy_node.material_override = _tint_mat(Color.WHITE)
 	add_child(canopy_node)
+
+
+## Forêt lointaine : de simples boules vertes, pour que la forêt continue jusqu'à l'horizon.
+func _build_far_forest(palette: Array) -> void:
+	var puff := _ball(6, 3)
+	var spots: Array[Vector3] = []
+	var cell := 10.0
+	var x := -250.0
+	while x < 250.0:
+		var z := -260.0
+		while z < 130.0:
+			var px := x + _rng.randf_range(0.0, cell)
+			var pz := z + _rng.randf_range(0.0, cell)
+			var near := px > -90.0 and px < 90.0 and pz > -100.0 and pz < 45.0
+			if not near and absf(pz) > 7.0:
+				spots.append(Vector3(px, pz, _rng.randf_range(1.2, 2.2)))
+			z += cell
+		x += cell
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	mm.mesh = puff
+	mm.instance_count = spots.size()
+	for i in spots.size():
+		var s := spots[i]
+		var basis := Basis.from_scale(Vector3(2.4, 2.6, 2.4) * s.z)
+		mm.set_instance_transform(i, Transform3D(basis, Vector3(s.x, 3.1 * s.z, s.y)))
+		var c: Color = palette[_rng.randi() % palette.size()]
+		mm.set_instance_color(i, c.srgb_to_linear())
+	var node := MultiMeshInstance3D.new()
+	node.multimesh = mm
+	node.material_override = _tint_mat(Color.WHITE)
+	add_child(node)
 
 
 # --- Sur ton terrain : arbres, cailloux, hautes herbes ---------------------

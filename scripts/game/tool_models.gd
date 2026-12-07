@@ -20,7 +20,25 @@ static func build(tool_id: String) -> Node3D:
 			_shovel(root)
 		"scythe":
 			_scythe(root)
+		"grass_seed":
+			_seed_pouch(root)
 	return root
+
+
+## Petit sac de graines tenu au creux de la main.
+static func _seed_pouch(root: Node3D) -> void:
+	var sack := SphereMesh.new()
+	sack.radius = 0.085
+	sack.height = 0.15
+	sack.radial_segments = 12
+	sack.rings = 6
+	var mi := MeshInstance3D.new()
+	mi.mesh = sack
+	mi.material_override = _mat(Color("#D8B778"))
+	mi.position = Vector3(0.0, -0.07, 0.04)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(mi)
+	_box(root, Vector3(0.1, 0.02, 0.02), Vector3(0.0, -0.005, 0.04), _mat(Color("#4E8530")))
 
 
 static func _axe(root: Node3D) -> void:

@@ -75,6 +75,7 @@ var _collectibles: Array[Node3D] = []
 ## Obstacles ronds : (x, z, rayon).
 var _obstacles: Array[Vector3] = []
 var _dug: Dictionary = {} # Vector2i (case) -> Node3D (la terre retournée)
+var _lawn: Dictionary = {} # Vector2i (case) -> Node3D (le gazon semé)
 var _dug_mesh: BoxMesh
 var _ridge_mesh: BoxMesh
 var _dug_mat: StandardMaterial3D
@@ -128,28 +129,64 @@ func remove_decor(node: Node3D) -> void:
 	node.remove_from_group("tall_grass")
 
 
-## Creuse la case du terrain qui contient `pos`. Renvoie {"status": "ok"|"already"|"blocked"|"grass"|"outside", "pos": centre de la case}.
-func dig_at(pos: Vector3) -> Dictionary:
-	var cell := Vector2i(int(floor(pos.x)), int(floor(pos.z)))
+## Creuse une zone de 3 x 3 cases autour de `pos`. Renvoie {"done": nombre de cases creusées,
+## "status": la raison si rien n'a pu être creusé ("already"|"lawn"|"blocked"|"grass"|"outside"), "pos": centre}.
+func dig_area(pos: Vector3) -> Dictionary:
+	var mid := Vector2i(int(floor(pos.x)), int(floor(pos.z)))
+	var done := 0
+	var status := "outside"
+	for dz in range(-1, 2):
+		for dx in range(-1, 2):
+			var cell := mid + Vector2i(dx, dz)
+			var st := _dig_cell(cell, Vector2(dx, dz).length() * 0.06)
+			if st == "ok":
+				done += 1
+			elif dx == 0 and dz == 0:
+				status = st
+	return {"done": done, "status": "ok" if done > 0 else status, "pos": Vector3(float(mid.x) + 0.5, 0.0, float(mid.y) + 0.5)}
+
+
+func _in_plot(center: Vector3) -> bool:
+	return center.x >= -PLOT_X + 0.6 and center.x <= PLOT_X - 0.6 and center.z >= PLOT_BACK + 0.6 and center.z <= FENCE_Z - 0.6
+
+
+func _dig_cell(cell: Vector2i, delay: float) -> String:
 	var center := Vector3(float(cell.x) + 0.5, 0.0, float(cell.y) + 0.5)
-	var result := {"status": "ok", "pos": center}
-	if center.x < -PLOT_X + 0.6 or center.x > PLOT_X - 0.6 or center.z < PLOT_BACK + 0.6 or center.z > FENCE_Z - 0.6:
-		result["status"] = "outside"
-		return result
+	if not _in_plot(center):
+		return "outside"
+	if _lawn.has(cell):
+		return "lawn"
 	if _dug.has(cell):
-		result["status"] = "already"
-		return result
+		return "already"
 	for o in _obstacles:
 		if Vector2(o.x - center.x, o.y - center.z).length() < o.z + 0.45:
-			result["status"] = "blocked"
-			return result
+			return "blocked"
 	for g in get_tree().get_nodes_in_group("tall_grass"):
 		var gn := g as Node3D
 		if gn != null and absf(gn.global_position.x - center.x) < 0.7 and absf(gn.global_position.z - center.z) < 0.7:
-			result["status"] = "grass"
-			return result
-	_add_dug_patch(cell, true)
-	return result
+			return "grass"
+	_add_dug_patch(cell, delay)
+	return "ok"
+
+
+## Sème du gazon sur les cases labourées d'une zone de 3 x 3 autour de `pos`, avec au plus `max_seeds` graines.
+## Renvoie {"done": cases semées, "status": "ok"|"not_dug"|"lawn", "pos": centre}.
+func sow_area(pos: Vector3, max_seeds: int) -> Dictionary:
+	var mid := Vector2i(int(floor(pos.x)), int(floor(pos.z)))
+	var done := 0
+	var saw_lawn := false
+	for dz in range(-1, 2):
+		for dx in range(-1, 2):
+			var cell := mid + Vector2i(dx, dz)
+			if _lawn.has(cell):
+				saw_lawn = true
+			elif _dug.has(cell) and done < max_seeds:
+				_start_lawn(cell, Vector2(dx, dz).length() * 0.08)
+				done += 1
+	var status := "ok"
+	if done == 0:
+		status = "lawn" if saw_lawn else "not_dug"
+	return {"done": done, "status": status, "pos": Vector3(float(mid.x) + 0.5, 0.0, float(mid.y) + 0.5)}
 
 
 ## Les cases déjà creusées (à sauvegarder).
@@ -157,14 +194,27 @@ func get_dug() -> Array:
 	return _dug.keys()
 
 
-## Remet les cases creusées d'une partie sauvegardée, sans animation.
+## Les cases où le gazon a été semé (à sauvegarder).
+func get_lawn() -> Array:
+	return _lawn.keys()
+
+
+## Remet les cases d'une partie sauvegardée, sans animation.
 func restore_dug(cells: Array) -> void:
 	for c in cells:
-		if c is Vector2i and not _dug.has(c):
-			_add_dug_patch(c, false)
+		if c is Vector2i and not _dug.has(c) and not _lawn.has(c):
+			_add_dug_patch(c, -1.0)
 
 
-func _add_dug_patch(cell: Vector2i, animate: bool) -> void:
+func restore_lawn(cells: Array) -> void:
+	for c in cells:
+		if c is Vector2i and not _dug.has(c) and not _lawn.has(c):
+			_add_dug_patch(c, -1.0)
+			_start_lawn(c, -1.0)
+
+
+## Une case de terre labourée. `delay` < 0 : posée directement ; sinon elle apparaît avec un petit rebond.
+func _add_dug_patch(cell: Vector2i, delay: float) -> void:
 	if _dug_mesh == null:
 		_dug_mesh = BoxMesh.new()
 		_dug_mesh.size = Vector3(0.96, 0.05, 0.96)
@@ -195,10 +245,61 @@ func _add_dug_patch(cell: Vector2i, animate: bool) -> void:
 		patch.add_child(ridge)
 	add_child(patch)
 	_dug[cell] = patch
-	if animate:
+	if delay >= 0.0:
 		patch.scale = Vector3(0.2, 0.2, 0.2)
 		var tw := patch.create_tween()
+		tw.tween_interval(delay)
 		tw.tween_property(patch, "scale", Vector3.ONE, 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+
+## Le gazon pousse sur une case labourée : des graines, puis des brins, puis une belle pelouse.
+## `delay` < 0 : déjà poussé (chargement d'une sauvegarde).
+func _start_lawn(cell: Vector2i, delay: float) -> void:
+	var patch := _dug.get(cell) as Node3D
+	if patch == null:
+		return
+	_dug.erase(cell)
+	_lawn[cell] = patch
+	var rng := RandomNumberGenerator.new()
+	rng.seed = cell.x * 73856093 ^ cell.y * 19349663
+	var greens := [Color("#86BC40"), Color("#7DB23C"), Color("#8FC448")]
+	var blade_greens := [Color("#9AD14F"), Color("#6FA83B"), Color("#86BC40")]
+	var grass := Node3D.new()
+	var tuft := MeshInstance3D.new()
+	var tuft_mesh := BoxMesh.new()
+	tuft_mesh.size = Vector3(0.99, 0.1, 0.99)
+	tuft.mesh = tuft_mesh
+	var tuft_mat := StandardMaterial3D.new()
+	tuft_mat.albedo_color = greens[rng.randi() % greens.size()]
+	tuft_mat.roughness = 1.0
+	tuft.material_override = tuft_mat
+	tuft.position.y = 0.03
+	tuft.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	grass.add_child(tuft)
+	var blade_mesh := BoxMesh.new()
+	blade_mesh.size = Vector3(0.035, 0.16, 0.035)
+	for i in 14:
+		var blade := MeshInstance3D.new()
+		blade.mesh = blade_mesh
+		var m := StandardMaterial3D.new()
+		m.albedo_color = blade_greens[rng.randi() % blade_greens.size()]
+		m.roughness = 1.0
+		blade.material_override = m
+		blade.position = Vector3(rng.randf_range(-0.44, 0.44), 0.11, rng.randf_range(-0.44, 0.44))
+		blade.rotation = Vector3(rng.randf_range(-0.3, 0.3), rng.randf_range(0.0, TAU), rng.randf_range(-0.3, 0.3))
+		blade.scale = Vector3(1.0, rng.randf_range(0.7, 1.4), 1.0)
+		blade.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		grass.add_child(blade)
+	patch.add_child(grass)
+	if delay < 0.0:
+		return
+	grass.scale = Vector3(1.0, 0.0, 1.0)
+	var tw := grass.create_tween()
+	tw.tween_interval(delay + 1.1) # les graines germent
+	tw.tween_property(grass, "scale", Vector3(1.0, 0.45, 1.0), 0.9).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT) # les pousses
+	tw.tween_interval(0.7)
+	tw.tween_property(grass, "scale", Vector3.ONE, 0.7).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT) # la pelouse est prête
+	tw.tween_callback(func(): HitEffects.burst(self, patch.global_position + Vector3(0.0, 0.2, 0.0), {"color": Color("#B7E06A"), "dark": Color("#86BC40"), "amount": 5, "dir": Vector3.UP, "spread": 60.0, "vmin": 0.6, "vmax": 1.4, "life": 0.6, "gravity": 2.0, "size": Vector3(0.04, 0.04, 0.04), "unshaded": true}))
 
 
 func walkable(pos: Vector3) -> Vector3:

@@ -60,10 +60,11 @@ func _ready() -> void:
 		data = SaveManager.get_slot(SaveManager.playing_slot)
 	var app: Dictionary = data.get("appearance", CharacterOptions.default_appearance())
 	_equipped = str(data.get("equipped", ""))
-	if not ItemDB.is_tool_id(_equipped):
+	if not ItemDB.is_equippable(_equipped):
 		_equipped = ""
 	_build_world()
 	_island.restore_dug(data.get("dug", []))
+	_island.restore_lawn(data.get("lawn", []))
 	_build_player(app)
 	_build_ui(str(data.get("name", "")))
 	var audio := get_node_or_null("/root/AudioManager")
@@ -304,10 +305,16 @@ func _try_swing() -> void:
 	if _equipped == "" or _pickup_busy or _swing_busy or _leaving or _inventory.is_open():
 		return
 	var target_group := str(ItemDB.info(_equipped).get("target", ""))
-	_swing_target = _nearest_in_group(target_group, SWING_REACH)
 	_swing_wrong = null
-	if _swing_target == null:
-		_swing_wrong = _nearest_other(target_group)
+	if _equipped == "grass_seed":
+		_swing_target = null
+		if _item_count("grass_seed") <= 0:
+			_show_toast("Tu n'as plus de graines")
+			return
+	else:
+		_swing_target = _nearest_in_group(target_group, SWING_REACH)
+		if _swing_target == null:
+			_swing_wrong = _nearest_other(target_group)
 	# Le personnage se tourne vers ce qu'il va frapper.
 	var face: Node3D = _swing_target if _swing_target != null else _swing_wrong
 	if face != null:
@@ -358,6 +365,9 @@ func _nearest_other(own_group: String) -> Node3D:
 func _on_swing_hit() -> void:
 	var forward := Vector3(sin(_model.rotation.y), 0.0, cos(_model.rotation.y))
 	var audio := get_node_or_null("/root/AudioManager")
+	if _equipped == "grass_seed":
+		_sow(forward, audio)
+		return
 	if is_instance_valid(_swing_target):
 		var kind := str(_swing_target.get_meta("kind", ""))
 		var hp := int(_swing_target.get_meta("hp", 1)) - 1
@@ -370,19 +380,21 @@ func _on_swing_hit() -> void:
 			HitEffects.hit(self, _swing_target, _player.position)
 			_shake = maxf(_shake, HitEffects.shake_for(kind))
 	elif _equipped == "shovel":
-		var dig: Dictionary = _island.dig_at(_player.position + forward * 0.9)
+		var dig: Dictionary = _island.dig_area(_player.position + forward * 1.2)
 		var status := str(dig["status"])
 		var spot: Vector3 = dig["pos"]
 		if status == "ok":
 			HitEffects.dig(self, spot)
 			_shake = maxf(_shake, 0.035)
-			_save_dug()
+			_save_terrain()
 			if audio != null:
 				audio.play_hit("dig")
 		else:
 			HitEffects.air(self, spot)
 			if status == "already":
 				_show_toast("Cette terre est déjà retournée")
+			elif status == "lawn":
+				_show_toast("Le gazon pousse ici, c'est tout propre !")
 			elif status == "grass":
 				_show_toast("Fauche d'abord les hautes herbes")
 			elif status == "blocked":
@@ -405,12 +417,52 @@ func _on_swing_hit() -> void:
 			audio.play_hit("miss")
 
 
-func _save_dug() -> void:
+func _save_terrain() -> void:
 	if SaveManager.playing_slot < 0:
 		return
 	var data: Dictionary = SaveManager.get_slot(SaveManager.playing_slot)
 	data["dug"] = _island.get_dug()
+	data["lawn"] = _island.get_lawn()
 	SaveManager.save_slot(SaveManager.playing_slot, data)
+
+
+func _item_count(item_id: String) -> int:
+	if SaveManager.playing_slot < 0:
+		return 0
+	var data: Dictionary = SaveManager.get_slot(SaveManager.playing_slot)
+	return int(data.get("items", {}).get(item_id, 0))
+
+
+## Sème des graines de gazon sur la terre labourée devant le joueur (3 x 3 cases, une graine par case).
+func _sow(forward: Vector3, audio: Node) -> void:
+	var res: Dictionary = _island.sow_area(_player.position + forward * 1.2, _item_count("grass_seed"))
+	var status := str(res["status"])
+	var spot: Vector3 = res["pos"]
+	if status == "ok":
+		var used := int(res["done"])
+		HitEffects.sow(self, spot, _player.position)
+		_spend_item("grass_seed", used)
+		_save_terrain()
+		_show_toast("Le gazon va pousser…")
+		if audio != null:
+			audio.play_hit("grass")
+	else:
+		HitEffects.air(self, spot)
+		_show_toast("Le gazon a déjà poussé ici" if status == "lawn" else "Laboure d'abord la terre avec la pelle")
+		if audio != null:
+			audio.play_hit("miss")
+
+
+## Retire des objets du sac (graines semées…) et sauvegarde.
+func _spend_item(item_id: String, amount: int) -> void:
+	if SaveManager.playing_slot < 0:
+		return
+	var data: Dictionary = SaveManager.get_slot(SaveManager.playing_slot)
+	var items: Dictionary = data.get("items", {})
+	items[item_id] = maxi(0, int(items.get(item_id, 0)) - amount)
+	data["items"] = items
+	SaveManager.save_slot(SaveManager.playing_slot, data)
+	_inventory.set_items(items)
 
 
 ## Dernier coup : l'élément tombe, disparaît du terrain et donne des ressources.
@@ -426,6 +478,8 @@ func _destroy_decor(target: Node3D, kind: String) -> void:
 		var pos := target.global_position
 		await get_tree().create_timer(0.35 if kind == "tree" else 0.1).timeout
 		_give_item(item_id, amount, pos)
+		if kind == "tall_grass":
+			_give_item("grass_seed", 3, pos + Vector3(0.0, 0.5, 0.0))
 
 
 ## Ajoute des objets au sac, sauvegarde, et fait réagir le bouton sac.

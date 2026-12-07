@@ -317,6 +317,7 @@ func _rebuild_detail(animate: bool) -> void:
 
 	var info := ItemDB.info(_selected)
 	var is_tool := ItemDB.is_tool_id(_selected)
+	var can_equip := ItemDB.is_equippable(_selected)
 	var equipped := _selected == _equipped
 
 	var top := HBoxContainer.new()
@@ -344,7 +345,7 @@ func _rebuild_detail(animate: bool) -> void:
 	names.add_theme_constant_override("separation", 6)
 	top.add_child(names)
 	names.add_child(UIFactory.make_label(str(info["name"]), 46, UIFactory.TEXT, "display"))
-	names.add_child(UIFactory.make_label("OUTIL" if is_tool else "OBJET", 26, UIFactory.GREEN, "body_spaced"))
+	names.add_child(UIFactory.make_label("OUTIL" if is_tool else ("SEMIS" if can_equip else "OBJET"), 26, UIFactory.GREEN, "body_spaced"))
 	if equipped:
 		names.add_child(_make_chip("ÉQUIPÉE"))
 
@@ -363,10 +364,10 @@ func _rebuild_detail(animate: bool) -> void:
 	_detail_box.add_child(spacer)
 
 	var action: Button
-	if is_tool and equipped:
+	if can_equip and equipped:
 		action = UIFactory.make_icon_button("DÉSÉQUIPER", "", UIFactory.CREAM_BTN, UIFactory.CREAM_LIP, Vector2(0, 104), 38)
 		action.pressed.connect(_on_action_pressed)
-	elif is_tool:
+	elif can_equip:
 		action = UIFactory.make_icon_button("ÉQUIPER", "check", UIFactory.YELLOW, UIFactory.YELLOW_LIP, Vector2(0, 104), 38)
 		action.pressed.connect(_on_action_pressed)
 	else:
@@ -405,7 +406,7 @@ func _on_action_pressed() -> void:
 
 
 func _toggle_equip() -> void:
-	if not ItemDB.is_tool_id(_selected):
+	if not ItemDB.is_equippable(_selected):
 		return
 	var equipping := _selected != _equipped
 	_equipped = _selected if equipping else ""

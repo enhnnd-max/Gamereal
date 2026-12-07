@@ -5,6 +5,9 @@ extends RefCounted
 
 ## Les outils du départ (voir GameInfo.START_TOOLS), dans l'ordre d'affichage.
 const TOOL_IDS := ["axe", "scythe", "pickaxe", "shovel"]
+## Tout ce qu'on peut tenir en main : les outils et les graines de gazon.
+const EQUIPPABLE := ["axe", "scythe", "pickaxe", "shovel", "grass_seed"]
+const START_SEEDS := 120
 
 const ITEMS := {
 	"axe": {
@@ -34,6 +37,12 @@ const ITEMS := {
 		"desc": "Pour creuser la terre.",
 		"icon": "shovel",
 		"target": "ground",
+	},
+	"grass_seed": {
+		"name": "Graines de gazon",
+		"the": "les graines de gazon",
+		"desc": "À semer sur la terre labourée pour refaire une belle pelouse. Une graine par case.",
+		"icon": "seeds",
 	},
 	"wood": {
 		"name": "Bois",
@@ -82,6 +91,10 @@ static func info(id: String) -> Dictionary:
 
 static func is_tool_id(id: String) -> bool:
 	return TOOL_IDS.has(id)
+
+
+static func is_equippable(id: String) -> bool:
+	return EQUIPPABLE.has(id)
 
 
 ## L'outil qui sert sur un élément du décor (groupe « tree », « rock »…), ou "" s'il n'y en a pas.

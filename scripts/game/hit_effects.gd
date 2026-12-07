@@ -64,6 +64,14 @@ static func dig(world: Node3D, pos: Vector3) -> void:
 	pop_text(world, Vector3(pos.x, 1.0, pos.z), "Pof !", UIFactory.TEXT)
 
 
+## On sème : une pluie de petites graines devant le joueur.
+static func sow(world: Node3D, pos: Vector3, from: Vector3) -> void:
+	var dir := Vector3(pos.x - from.x, 0.0, pos.z - from.z)
+	dir = dir.normalized() if dir.length_squared() > 0.0001 else Vector3(0.0, 0.0, -1.0)
+	burst(world, from + Vector3(0.0, 0.9, 0.0) + dir * 0.4, {"color": Color("#E3D27A"), "dark": Color("#9AD14F"), "amount": 22, "dir": Vector3(dir.x, 0.5, dir.z), "spread": 38.0, "vmin": 1.6, "vmax": 3.2, "life": 0.7, "gravity": 7.0, "size": Vector3(0.035, 0.035, 0.035), "unshaded": true})
+	pop_text(world, Vector3(pos.x, 1.2, pos.z), "Pshh !", UIFactory.GREEN)
+
+
 ## Mauvais outil : étincelles, la cible ne bouge pas.
 static func wrong(world: Node3D, target: Node3D, from: Vector3) -> void:
 	var radius := float(target.get_meta("radius", 0.4))

@@ -96,6 +96,17 @@ func _draw() -> void:
 			draw_style_box(_rounded_icon_box(color, 0.10 * s), bag)
 			draw_arc(c + Vector2(0, -0.17) * s, 0.18 * s, PI, TAU, 16, color, s * 0.07, true)
 			draw_circle(c + Vector2(0, 0.04) * s, s * 0.045, Color(1, 1, 1, 0.55))
+		"seeds":
+			var sack := PackedVector2Array()
+			for pt in [Vector2(-0.3, 0.38), Vector2(-0.36, 0.1), Vector2(-0.18, -0.1), Vector2(0.18, -0.1), Vector2(0.36, 0.1), Vector2(0.3, 0.38)]:
+				sack.append(c + pt * s)
+			draw_colored_polygon(sack, Color("#E3C68E"))
+			draw_polyline(sack + PackedVector2Array([sack[0]]), color, s * 0.045, true)
+			draw_line(c + Vector2(-0.16, -0.1) * s, c + Vector2(0.16, -0.1) * s, color, s * 0.06, true)
+			draw_line(c + Vector2(0.0, -0.12) * s, c + Vector2(0.0, -0.34) * s, Color("#4E8530"), s * 0.05, true)
+			draw_circle(c + Vector2(-0.1, -0.34) * s, s * 0.07, Color("#6FA83B"))
+			draw_circle(c + Vector2(0.1, -0.3) * s, s * 0.07, Color("#86BC40"))
+			draw_circle(c + Vector2(0.0, 0.22) * s, s * 0.05, Color("#86BC40"))
 		"wood":
 			var rot := -0.5
 			var a := _rp(Vector2(-0.34, 0.0), rot, c, s)

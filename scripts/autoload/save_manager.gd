@@ -33,13 +33,19 @@ func get_slot(slot: int) -> Dictionary:
 	# Les outils du départ sont toujours dans le sac.
 	for tool_id in ItemDB.TOOL_IDS:
 		items[tool_id] = maxi(1, int(items.get(tool_id, 0)))
+	if not items.has("grass_seed"): # de quoi refaire un bout de terrain au départ
+		items["grass_seed"] = ItemDB.START_SEEDS
 	var equipped := str(cfg.get_value("progress", "equipped", ""))
-	if not ItemDB.is_tool_id(equipped):
+	if not ItemDB.is_equippable(equipped):
 		equipped = ""
 	var dug: Array = []
 	for cell in cfg.get_value("progress", "dug", []):
 		if cell is Vector2i:
 			dug.append(cell)
+	var lawn: Array = []
+	for cell in cfg.get_value("progress", "lawn", []):
+		if cell is Vector2i:
+			lawn.append(cell)
 	return {
 		"name": str(cfg.get_value("player", "name", "")),
 		"birth_month": int(cfg.get_value("player", "birth_month", 1)),
@@ -49,6 +55,7 @@ func get_slot(slot: int) -> Dictionary:
 		"items": items,
 		"equipped": equipped,
 		"dug": dug,
+		"lawn": lawn,
 		"appearance": CharacterOptions.sanitize(app),
 	}
 
@@ -66,6 +73,7 @@ func save_slot(slot: int, data: Dictionary) -> bool:
 	cfg.set_value("progress", "items", items)
 	cfg.set_value("progress", "equipped", str(data.get("equipped", "")))
 	cfg.set_value("progress", "dug", data.get("dug", []))
+	cfg.set_value("progress", "lawn", data.get("lawn", []))
 	var app := CharacterOptions.sanitize(data.get("appearance", {}))
 	for key in CharacterOptions.KEYS:
 		cfg.set_value("appearance", key, app[key])

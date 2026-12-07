@@ -15,6 +15,7 @@ signal swing_finished
 
 const FULL_SPEED := 3.4 # vitesse (m/s) quand walk_amount vaut 1
 const BASE_SCENE := "res://assets/models/player_rigged.glb"
+const MALE_SCENE := "res://assets/models/player_male_rigged.glb"
 ## Ordre des surfaces dans le GLB (repli si les noms de matériaux ne sont pas conservés à l'import).
 const SURFACE_ORDER := ["Skin", "Top", "SleeveShort", "SleeveLong", "Pants", "Shoes"]
 const BONE_NAMES := ["Hips", "Spine", "Spine1", "Spine2", "Neck", "Head",
@@ -79,6 +80,8 @@ var _frame_mat: StandardMaterial3D
 var _lens_clear_mat: StandardMaterial3D
 var _lens_dark_mat: StandardMaterial3D
 var _lens_tint_mat: StandardMaterial3D
+var _is_male := false
+var _male_shorts: MeshInstance3D
 
 var _body_root: Node3D
 var _rig_instance: Node3D
@@ -130,6 +133,7 @@ var _swing_tween: Tween
 
 static func create(app: Dictionary) -> CharacterModel:
 	var m := CharacterModel.new()
+	m._is_male = int(app.get("gender", 0)) == 1
 	m._build()
 	m.apply(app)
 	return m
@@ -152,13 +156,14 @@ func apply(app: Dictionary) -> void:
 	_frame_mat.albedo_color = glasses
 	_lens_tint_mat.albedo_color = Color(glasses.r, glasses.g, glasses.b, 0.55)
 	_eye_scale = float(EYE_SCALES[int(a["eye_size"])])
-	_build_hair(int(a["hair_style"]))
-	_build_eyes(int(a["eye_style"]))
-	_build_brows(int(a["brow_style"]))
-	_build_mouth(int(a["mouth_style"]))
-	_build_cheeks(int(a["cheek_style"]))
-	_build_glasses(int(a["glasses_style"]))
-	_apply_nose(int(a["nose_style"]))
+	if not _is_male:
+		_build_hair(int(a["hair_style"]))
+		_build_eyes(int(a["eye_style"]))
+		_build_brows(int(a["brow_style"]))
+		_build_mouth(int(a["mouth_style"]))
+		_build_cheeks(int(a["cheek_style"]))
+		_build_glasses(int(a["glasses_style"]))
+		_apply_nose(int(a["nose_style"]))
 	_apply_top(int(a["top_style"]))
 
 
@@ -498,16 +503,21 @@ func _build() -> void:
 	_arm_r = Node3D.new()
 	_body_root.add_child(_arm_r)
 
-	var packed := load(BASE_SCENE) as PackedScene
+	var scene_path := MALE_SCENE if _is_male else BASE_SCENE
+	var packed := load(scene_path) as PackedScene
 	if packed != null:
 		_rig_instance = packed.instantiate() as Node3D
 		_rig_instance.name = "RiggedCharacter"
+		if _is_male:
+			# Le rig fourni est orienté sur l’axe X et mesure 1 m ; le jeu regarde vers +Z.
+			_rig_instance.rotation.y = PI * 0.5
+			_rig_instance.scale = Vector3.ONE * 1.2
 		_body_root.add_child(_rig_instance)
 		var skeletons := _rig_instance.find_children("*", "Skeleton3D", true, false)
 		if not skeletons.is_empty():
 			_skeleton = skeletons[0] as Skeleton3D
 	else:
-		push_error("CharacterModel : impossible de charger " + BASE_SCENE)
+		push_error("CharacterModel : impossible de charger " + scene_path)
 	if _skeleton == null:
 		push_error("CharacterModel : Skeleton3D absent de " + BASE_SCENE)
 
@@ -516,7 +526,7 @@ func _build() -> void:
 	_head.name = "Head"
 	if _skeleton != null:
 		for bone_name in BONE_NAMES:
-			var id := _skeleton.find_bone(bone_name)
+			var id := _skeleton.find_bone(_actual_bone_name(bone_name))
 			_bone_ids[bone_name] = id
 			if id >= 0:
 				_bone_rest_pos[bone_name] = _skeleton.get_bone_rest(id).origin
@@ -528,7 +538,9 @@ func _build() -> void:
 				var rest_x := _skeleton.get_bone_global_rest(arm_id).origin.x
 				if absf(rest_x) > 0.001:
 					_lateral[side] = signf(rest_x)
-		_paint_surfaces()
+			_paint_surfaces()
+			if _is_male:
+				_build_male_shorts()
 		var head_id := int(_bone_ids.get("Head", -1))
 		var head_att := _bone_attachment("Head", "HeadAttachment")
 		if head_att != null and head_id >= 0:
@@ -583,6 +595,20 @@ func _bone_attachment(bone_name: String, node_name: String) -> BoneAttachment3D:
 	return attachment
 
 
+func _actual_bone_name(canonical: String) -> String:
+	if not _is_male:
+		return canonical
+	var map := {
+		"Hips": "Pelvis", "Spine": "Spine01", "Spine1": "Spine02", "Spine2": "Spine02",
+		"Neck": "NeckTwist01", "Head": "Head",
+		"LeftArm": "L_Upperarm", "LeftForeArm": "L_Forearm", "LeftHand": "L_Hand",
+		"RightArm": "R_Upperarm", "RightForeArm": "R_Forearm", "RightHand": "R_Hand",
+		"LeftUpLeg": "L_Thigh", "LeftLeg": "L_Calf", "LeftFoot": "L_Foot",
+		"RightUpLeg": "R_Thigh", "RightLeg": "R_Calf", "RightFoot": "R_Foot",
+	}
+	return String(map.get(canonical, canonical))
+
+
 ## Associe chaque surface du GLB à son matériau (couleurs changées par apply()).
 func _paint_surfaces() -> void:
 	for n in _rig_instance.find_children("*", "MeshInstance3D", true, false):
@@ -590,6 +616,9 @@ func _paint_surfaces() -> void:
 		if mi == null or mi.mesh == null:
 			continue
 		for s in mi.mesh.get_surface_count():
+			if _is_male:
+				mi.set_surface_override_material(s, _skin_mat)
+				continue
 			var source := mi.mesh.surface_get_material(s)
 			var surface_name := String(source.resource_name) if source != null else ""
 			var kind := ""
@@ -610,6 +639,18 @@ func _paint_surfaces() -> void:
 					mi.set_surface_override_material(s, _shoe_mat)
 				_:
 					mi.set_surface_override_material(s, _skin_mat)
+
+
+func _build_male_shorts() -> void:
+	# Short simple et opaque : le haut reste totalement facultatif sur le modèle homme.
+	_male_shorts = MeshInstance3D.new()
+	_male_shorts.name = "OptionalShorts"
+	var mesh := BoxMesh.new()
+	mesh.size = Vector3(0.42, 0.27, 0.30)
+	_male_shorts.mesh = mesh
+	_male_shorts.material_override = _pants_mat
+	_male_shorts.position = Vector3(0.0, 0.43, 0.0)
+	_body_root.add_child(_male_shorts)
 
 
 func _eye_unit() -> float:
@@ -864,6 +905,8 @@ func _apply_nose(style: int) -> void:
 
 
 func _apply_top(style: int) -> void:
+	if _is_male:
+		return
 	style = clampi(style, 0, 1)
 	# T-shirt : manches courtes ; pull : manches longues (même couleur que le haut).
 	for entry in _sleeve_long_surfaces:

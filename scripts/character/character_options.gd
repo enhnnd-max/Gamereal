@@ -4,6 +4,7 @@ extends RefCounted
 ## Une apparence est un Dictionary d'indices : {"skin": 1, "hair_style": 0, ...}
 
 const KEYS := [
+	"gender",
 	"skin", "cheek_style", "blush_color",
 	"hair_style", "hair_color",
 	"eye_style", "eye_size", "eye_color",
@@ -12,6 +13,7 @@ const KEYS := [
 	"top_style", "top_color",
 ]
 const DEFAULTS := {
+	"gender": 0,
 	"skin": 1, "cheek_style": 0, "blush_color": 0,
 	"hair_style": 0, "hair_color": 1,
 	"eye_style": 0, "eye_size": 1, "eye_color": 0,
@@ -36,6 +38,7 @@ const MOUTH_STYLES := ["Sourire", "Rieur", "Petit o", "Neutre", "Chat", "Taquin"
 const NOSE_STYLES := ["Petit", "Normal", "Grand", "Rond"]
 const CHEEK_STYLES := ["Rondes", "Larges", "Rousseurs", "Aucune"]
 const GLASSES_STYLES := ["Aucune", "Rondes", "Carrées", "Soleil", "Cœurs"]
+const GENDER_STYLES := ["Femme", "Homme"]
 
 
 static func default_appearance() -> Dictionary:
@@ -63,6 +66,8 @@ static func colors_for(key: String) -> Array:
 ## Noms de styles pour une clé (tableau vide si la clé est une couleur).
 static func names_for(key: String) -> Array:
 	match key:
+		"gender":
+			return GENDER_STYLES
 		"hair_style":
 			return HAIR_STYLES
 		"eye_style":

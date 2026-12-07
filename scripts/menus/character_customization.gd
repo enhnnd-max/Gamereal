@@ -4,6 +4,7 @@ extends BaseScreen
 
 const PREVIEW_BG := Color("#D9EEF7")
 const CATEGORIES := [
+	{"label": "Modèle", "rows": [["gender", "Modèle"]]},
 	{"label": "Peau", "rows": [["skin", "Teint"], ["cheek_style", "Joues"], ["blush_color", "Rougeurs"]]},
 	{"label": "Cheveux", "rows": [["hair_style", "Coiffure"], ["hair_color", "Couleur"]]},
 	{"label": "Yeux", "rows": [["eye_style", "Forme"], ["eye_size", "Taille"], ["eye_color", "Couleur"]]},

@@ -8,6 +8,7 @@ extends Node
 const SIZE := 192
 ## Cadrage par clé : [hauteur de la caméra, distance]
 const FRAMES := {
+	"gender": [0.62, 1.65],
 	"hair_style": [1.12, 1.55],
 	"eye_style": [1.07, 0.85],
 	"eye_size": [1.07, 0.85],
@@ -82,7 +83,13 @@ func _run() -> void:
 			continue
 		var app: Dictionary = job["app"]
 		app[job["key"]] = job["index"]
-		_model.apply(app)
+		if job["key"] == "gender":
+			_model.queue_free()
+			_model = CharacterModel.create(app)
+			_vp.add_child(_model)
+			await get_tree().process_frame
+		else:
+			_model.apply(app)
 		var frame: Array = FRAMES.get(job["key"], [1.0, 1.5])
 		_cam.position = Vector3(0.0, float(frame[0]), float(frame[1]))
 		_vp.render_target_update_mode = SubViewport.UPDATE_ONCE

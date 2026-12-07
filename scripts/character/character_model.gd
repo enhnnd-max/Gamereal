@@ -393,6 +393,10 @@ func _animate_limbs(delta: float) -> void:
 ## Recopie les angles des pilotes sur les os. Les os n'ont aucune rotation de repos : un
 ## Quaternion(axe, angle) tourne donc exactement autour de l'axe du personnage.
 func _apply_rig_pose() -> void:
+	# Le rig homme conserve ses orientations de repos ; les rotations du rig femme,
+	# conçues pour un squelette à repos nul, le déformeraient fortement.
+	if _is_male:
+		return
 	if _skeleton == null:
 		return
 	for side in ["Left", "Right"]:
@@ -646,10 +650,10 @@ func _build_male_shorts() -> void:
 	_male_shorts = MeshInstance3D.new()
 	_male_shorts.name = "OptionalShorts"
 	var mesh := BoxMesh.new()
-	mesh.size = Vector3(0.42, 0.27, 0.30)
+	mesh.size = Vector3(0.30, 0.22, 0.22)
 	_male_shorts.mesh = mesh
 	_male_shorts.material_override = _pants_mat
-	_male_shorts.position = Vector3(0.0, 0.43, 0.0)
+	_male_shorts.position = Vector3(0.0, 0.53, 0.0)
 	_body_root.add_child(_male_shorts)
 
 

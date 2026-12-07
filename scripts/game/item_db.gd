@@ -41,7 +41,7 @@ const ITEMS := {
 	"grass_seed": {
 		"name": "Graines de gazon",
 		"the": "les graines de gazon",
-		"desc": "À semer sur la terre labourée pour refaire une belle pelouse. Une graine par case.",
+		"desc": "À semer sur la terre labourée pour refaire une belle pelouse. Une poignée couvre jusqu'à 9 cases.",
 		"icon": "seeds",
 	},
 	"wood": {

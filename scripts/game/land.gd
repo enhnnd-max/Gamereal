@@ -214,7 +214,17 @@ func get_dug() -> Array:
 
 ## Part du terrain recouverte de gazon, de 0.0 à 1.0.
 func lawn_ratio() -> float:
-	return float(_lawn.size()) / float(SOIL_W * SOIL_H)
+	return float(_lawn.size()) / float(_reachable_cells())
+
+
+## Nombre de cases où l'on peut vraiment creuser (les bords près des clôtures sont exclus).
+func _reachable_cells() -> int:
+	var n := 0
+	for ix in SOIL_W:
+		for iy in SOIL_H:
+			if _in_plot(Vector3(float(ix + SOIL_X0) + 0.5, 0.0, float(iy + SOIL_Z0) + 0.5)):
+				n += 1
+	return maxi(n, 1)
 
 
 ## Les cases où le gazon a été semé (à sauvegarder).

@@ -31,6 +31,7 @@ var _inventory_button: Button
 var _inventory: InventoryPanel
 var _equipped := "" # l'outil en main ("" = les mains vides)
 var _action_button: Button
+var _celebrated := false
 var _progress_pill: PanelContainer
 var _progress_label: Label
 var _toast: Label
@@ -466,12 +467,28 @@ func _refresh_progress(animate: bool) -> void:
 	else:
 		_progress_label.text = "Gazon %d %%" % percent
 	_progress_pill.visible = true
+	if animate and ratio >= 1.0 and not _celebrated:
+		_celebrated = true
+		_celebrate()
 	if animate:
 		_progress_pill.reset_size()
 		_progress_pill.pivot_offset = _progress_pill.size / 2.0
 		var tw := _progress_pill.create_tween()
 		tw.tween_property(_progress_pill, "scale", Vector2(1.14, 1.14), 0.1).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 		tw.tween_property(_progress_pill, "scale", Vector2.ONE, 0.4).set_trans(Tween.TRANS_ELASTIC).set_ease(Tween.EASE_OUT)
+
+
+## Terrain entièrement refait : pluie d'étoiles autour du joueur et message.
+func _celebrate() -> void:
+	_show_toast("Ton terrain est tout neuf !")
+	await get_tree().create_timer(2.2).timeout # laisse le dernier gazon finir de pousser
+	var colors := [Color("#FFD966"), Color("#FFC6D6"), Color("#BFE6F7"), Color("#B7E06A")]
+	for i in 5:
+		for c in colors:
+			var angle := randf() * TAU
+			var pos := _player.position + Vector3(cos(angle) * randf_range(0.5, 2.5), 0.2, sin(angle) * randf_range(0.5, 2.5))
+			HitEffects.burst(self, pos, {"color": c, "amount": 10, "dir": Vector3.UP, "spread": 35.0, "vmin": 3.0, "vmax": 6.0, "life": 1.4, "gravity": 4.0, "size": Vector3(0.09, 0.09, 0.09), "unshaded": true})
+		await get_tree().create_timer(0.25).timeout
 
 
 func _item_count(item_id: String) -> int:
@@ -483,13 +500,12 @@ func _item_count(item_id: String) -> int:
 
 ## Sème des graines de gazon sur la terre labourée devant le joueur (3 x 3 cases, une graine par case).
 func _sow(forward: Vector3, audio: Node) -> void:
-	var res: Dictionary = _island.sow_area(_player.position + forward * 1.2, _item_count("grass_seed"))
+	var res: Dictionary = _island.sow_area(_player.position + forward * 1.2, 9 if _item_count("grass_seed") > 0 else 0)
 	var status := str(res["status"])
 	var spot: Vector3 = res["pos"]
 	if status == "ok":
-		var used := int(res["done"])
 		HitEffects.sow(self, spot, _player.position)
-		_spend_item("grass_seed", used)
+		_spend_item("grass_seed", 1) # une poignée par geste, quel que soit le nombre de cases
 		_save_terrain()
 		_refresh_progress(true)
 		_show_toast("Le gazon va pousser…")

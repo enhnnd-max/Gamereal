@@ -202,3 +202,36 @@ static func _shrink_curve() -> Curve:
 	c.add_point(Vector2(0.6, 0.9))
 	c.add_point(Vector2(1.0, 0.0))
 	return c
+
+
+## Dernier coup : l'arbre bascule, le caillou éclate, la touffe s'envole. Puis l'élément disparaît.
+static func destroy(world: Node3D, target: Node3D, from: Vector3) -> void:
+	var kind := str(target.get_meta("kind", ""))
+	var pos := target.global_position
+	var away := Vector3(pos.x - from.x, 0.0, pos.z - from.z)
+	away = away.normalized() if away.length_squared() > 0.0001 else Vector3(0.0, 0.0, -1.0)
+	if target.has_meta("hit_tweens"):
+		for old in target.get_meta("hit_tweens"):
+			if old is Tween and old.is_valid():
+				old.kill()
+		target.remove_meta("hit_tweens")
+	var tw := target.create_tween()
+	match kind:
+		"tree":
+			var fall := Vector3(away.z, 0.0, -away.x) # axe de bascule : l'arbre tombe loin du joueur
+			var rot_from := target.basis
+			tw.tween_method(func(a: float): target.basis = Basis(fall, a) * rot_from, 0.0, 1.45, 0.7).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+			tw.tween_callback(func():
+				burst(world, pos + Vector3(0.0, 0.3, 0.0), {"color": LEAF, "dark": LEAF_DARK, "amount": 18, "dir": Vector3.UP, "spread": 180.0, "vmin": 1.0, "vmax": 3.0, "life": 1.0, "gravity": 5.0, "size": Vector3(0.13, 0.02, 0.09)})
+				burst(world, pos + Vector3(0.0, 0.2, 0.0), {"color": WOOD, "dark": WOOD_DARK, "amount": 10, "dir": Vector3.UP, "spread": 120.0, "vmin": 1.5, "vmax": 3.5, "life": 0.8, "gravity": 10.0, "size": Vector3(0.09, 0.05, 0.05)})
+				pop_text(world, pos + Vector3(0.0, 1.3, 0.0), "Timber !", UIFactory.TEXT))
+			tw.tween_property(target, "scale", Vector3.ZERO, 0.3).set_delay(0.25).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		"rock":
+			burst(world, pos + Vector3(0.0, 0.4, 0.0), {"color": STONE, "dark": STONE_DARK, "amount": 16, "dir": Vector3.UP, "spread": 110.0, "vmin": 2.0, "vmax": 4.5, "life": 0.8, "gravity": 12.0, "size": Vector3(0.1, 0.08, 0.09)})
+			burst(world, pos + Vector3(0.0, 0.4, 0.0), {"color": SPARK, "amount": 8, "dir": Vector3.UP, "spread": 150.0, "vmin": 3.0, "vmax": 5.0, "life": 0.3, "gravity": 4.0, "size": Vector3(0.04, 0.04, 0.04), "unshaded": true})
+			pop_text(world, pos + Vector3(0.0, 1.1, 0.0), "Crac !", UIFactory.TEXT_SOFT)
+			tw.tween_property(target, "scale", Vector3.ZERO, 0.22).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_IN)
+		_:
+			burst(world, pos + Vector3(0.0, 0.3, 0.0), {"color": BLADE, "dark": LEAF_DARK, "amount": 18, "dir": Vector3.UP, "spread": 90.0, "vmin": 1.5, "vmax": 3.5, "life": 0.9, "gravity": 6.0, "size": Vector3(0.025, 0.16, 0.025)})
+			tw.tween_property(target, "scale", Vector3.ZERO, 0.18).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.tween_callback(target.queue_free)

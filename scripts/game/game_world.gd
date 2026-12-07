@@ -359,10 +359,15 @@ func _on_swing_hit() -> void:
 	var audio := get_node_or_null("/root/AudioManager")
 	if is_instance_valid(_swing_target):
 		var kind := str(_swing_target.get_meta("kind", ""))
-		HitEffects.hit(self, _swing_target, _player.position)
-		_shake = maxf(_shake, HitEffects.shake_for(kind))
+		var hp := int(_swing_target.get_meta("hp", 1)) - 1
+		_swing_target.set_meta("hp", hp)
 		if audio != null:
 			audio.play_hit("wood" if kind == "tree" else ("stone" if kind == "rock" else "grass"))
+		if hp <= 0:
+			_destroy_decor(_swing_target, kind)
+		else:
+			HitEffects.hit(self, _swing_target, _player.position)
+			_shake = maxf(_shake, HitEffects.shake_for(kind))
 	elif _equipped == "shovel":
 		HitEffects.dig(self, _player.position + forward * 0.9)
 		_shake = maxf(_shake, 0.035)
@@ -380,6 +385,39 @@ func _on_swing_hit() -> void:
 		HitEffects.air(self, _player.position + forward * 0.9)
 		if audio != null:
 			audio.play_hit("miss")
+
+
+## Dernier coup : l'élément tombe, disparaît du terrain et donne des ressources.
+func _destroy_decor(target: Node3D, kind: String) -> void:
+	var big := float(target.get_meta("radius", 0.0)) > 0.75
+	var drop := ItemDB.drop_for(kind, big)
+	_island.remove_decor(target)
+	HitEffects.destroy(self, target, _player.position)
+	_shake = maxf(_shake, HitEffects.shake_for(kind) * 1.8)
+	var item_id := str(drop[0])
+	var amount := int(drop[1])
+	if item_id != "":
+		var pos := target.global_position
+		await get_tree().create_timer(0.35 if kind == "tree" else 0.1).timeout
+		_give_item(item_id, amount, pos)
+
+
+## Ajoute des objets au sac, sauvegarde, et fait réagir le bouton sac.
+func _give_item(item_id: String, amount: int, at: Vector3) -> void:
+	if SaveManager.playing_slot < 0:
+		return
+	var data: Dictionary = SaveManager.get_slot(SaveManager.playing_slot)
+	var items: Dictionary = data.get("items", {})
+	items[item_id] = int(items.get(item_id, 0)) + amount
+	data["items"] = items
+	data["shells"] = int(items.get("shell", data.get("shells", 0)))
+	SaveManager.save_slot(SaveManager.playing_slot, data)
+	_inventory.set_items(items)
+	_bounce_control(_inventory_button)
+	HitEffects.pop_text(self, at + Vector3(0.0, 1.5, 0.0), "+%d %s" % [amount, str(ItemDB.info(item_id)["name"])], UIFactory.GREEN)
+	var audio := get_node_or_null("/root/AudioManager")
+	if audio != null:
+		audio.play_pickup()
 
 
 func _on_swing_finished() -> void:

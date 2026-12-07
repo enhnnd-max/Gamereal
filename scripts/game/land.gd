@@ -108,6 +108,21 @@ func set_focus(z: float) -> void:
 
 ## Position praticable la plus proche : contourne les obstacles, la clôture (portail
 ## excepté) et ne sort pas de la route, du terrain ou des bas-côtés.
+## Retire un arbre, un caillou ou une touffe du décor : il ne bloque plus le passage.
+func remove_decor(node: Node3D) -> void:
+	if not is_instance_valid(node):
+		return
+	var p := node.global_position
+	for i in _obstacles.size():
+		var o := _obstacles[i]
+		if absf(o.x - p.x) < 0.01 and absf(o.y - p.z) < 0.01:
+			_obstacles.remove_at(i)
+			break
+	node.remove_from_group("tree")
+	node.remove_from_group("rock")
+	node.remove_from_group("tall_grass")
+
+
 func walkable(pos: Vector3) -> Vector3:
 	var flat := Vector2(pos.x, pos.z)
 	for o in _obstacles:

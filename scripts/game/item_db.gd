@@ -35,6 +35,24 @@ const ITEMS := {
 		"icon": "shovel",
 		"target": "ground",
 	},
+	"wood": {
+		"name": "Bois",
+		"the": "le bois",
+		"desc": "Une bûche coupée sur ton terrain.",
+		"icon": "wood",
+	},
+	"stone": {
+		"name": "Pierre",
+		"the": "la pierre",
+		"desc": "Un morceau de caillou brisé.",
+		"icon": "stone",
+	},
+	"fiber": {
+		"name": "Herbe",
+		"the": "l'herbe",
+		"desc": "Une poignée de hautes herbes fauchées.",
+		"icon": "fiber",
+	},
 	"shell": {
 		"name": "Coquillage",
 		"the": "le coquillage",
@@ -42,6 +60,18 @@ const ITEMS := {
 		"icon": "shell",
 	},
 }
+
+
+## Ce que donne un élément détruit : [id de l'objet, quantité].
+static func drop_for(kind: String, big: bool) -> Array:
+	match kind:
+		"tree":
+			return ["wood", 2]
+		"rock":
+			return ["stone", 3 if big else 2]
+		"tall_grass":
+			return ["fiber", 1]
+	return ["", 0]
 
 
 static func info(id: String) -> Dictionary:

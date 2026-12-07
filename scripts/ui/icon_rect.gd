@@ -96,6 +96,26 @@ func _draw() -> void:
 			draw_style_box(_rounded_icon_box(color, 0.10 * s), bag)
 			draw_arc(c + Vector2(0, -0.17) * s, 0.18 * s, PI, TAU, 16, color, s * 0.07, true)
 			draw_circle(c + Vector2(0, 0.04) * s, s * 0.045, Color(1, 1, 1, 0.55))
+		"wood":
+			var rot := -0.5
+			var a := _rp(Vector2(-0.34, 0.0), rot, c, s)
+			var b := _rp(Vector2(0.3, 0.0), rot, c, s)
+			draw_line(a, b, Color("#A9764B"), s * 0.3, true)
+			draw_circle(a, s * 0.15, Color("#A9764B"))
+			draw_circle(b, s * 0.15, Color("#E9C79A"))
+			draw_arc(b, s * 0.08, 0.0, TAU, 16, Color("#A9764B"), s * 0.03, true)
+		"stone":
+			var rock := PackedVector2Array()
+			for p in [Vector2(-0.38, 0.22), Vector2(-0.3, -0.12), Vector2(-0.06, -0.3), Vector2(0.24, -0.2), Vector2(0.4, 0.06), Vector2(0.3, 0.28)]:
+				rock.append(c + p * s)
+			draw_colored_polygon(rock, Color("#A7A39B"))
+			draw_polyline(rock + PackedVector2Array([rock[0]]), color, s * 0.045, true)
+			draw_line(c + Vector2(-0.08, -0.22) * s, c + Vector2(0.06, 0.0) * s, Color(1, 1, 1, 0.7), s * 0.04, true)
+		"fiber":
+			for i in 5:
+				var x := -0.24 + float(i) * 0.12
+				var tip := c + Vector2(x * 1.5, -0.36 + absf(float(i) - 2.0) * 0.06) * s
+				draw_line(c + Vector2(x * 0.5, 0.34) * s, tip, Color("#6FA83B"), s * 0.08, true)
 		"check":
 			var w := s * 0.15
 			var a := c + Vector2(-0.24, 0.02) * s

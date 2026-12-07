@@ -28,6 +28,7 @@ const CANOPY_CORES := [
 
 ## Si tu changes les mesures plus haut, change aussi les nombres dans ce shader.
 const GROUND_CODE := """
+uniform sampler2D soil_map : filter_nearest, repeat_disable;
 void fragment() {
 	vec2 p = wpos.xz;
 	vec3 col = mix(vec3(0.49, 0.62, 0.22), vec3(0.63, 0.69, 0.25), smoothstep(0.35, 0.75, noise(p * 0.28)));
@@ -45,6 +46,19 @@ void fragment() {
 	// Ton terrain : végétation plus sauvage, un peu plus sombre.
 	float inside = step(-22.0, p.x) * step(p.x, 22.0) * step(-46.0, p.y) * step(p.y, -6.0);
 	col = mix(col, col * vec3(0.78, 0.88, 0.70), inside);
+	// Terre labourée et gazon semé : la carte du sol change la texture du terrain (bords irréguliers).
+	vec2 wob = (vec2(noise(p * 2.3), noise(p * 2.3 + 9.0)) - 0.5) * 0.3;
+	vec2 q = p + wob - vec2(-22.0, -46.0);
+	float soil = texture(soil_map, q / vec2(44.0, 40.0)).r * inside;
+	float tilled = step(0.1, soil);
+	float furrow = smoothstep(0.30, 0.5, abs(fract(p.y * 3.2) - 0.5));
+	vec3 soil_col = mix(vec3(0.43, 0.29, 0.17), vec3(0.52, 0.36, 0.22), noise(p * 5.0));
+	soil_col = mix(soil_col, soil_col * 0.72, furrow);
+	col = mix(col, soil_col, tilled);
+	float cover = step(noise(p * 7.0) * 0.8 + 0.1, smoothstep(0.4, 0.95, soil));
+	vec3 lawn_col = mix(vec3(0.45, 0.72, 0.21), vec3(0.58, 0.81, 0.29), noise(p * 0.9));
+	lawn_col *= 0.92 + 0.16 * hash(floor(p * 9.0));
+	col = mix(col, lawn_col, cover * tilled);
 	// Route : bas-côtés en terre, chaussée, lignes.
 	float az = abs(p.y);
 	float shoulder = step(3.6, az) * step(az, 5.2);
@@ -74,12 +88,16 @@ var _prop_shader: Shader
 var _collectibles: Array[Node3D] = []
 ## Obstacles ronds : (x, z, rayon).
 var _obstacles: Array[Vector3] = []
-var _dug: Dictionary = {} # Vector2i (case) -> Node3D (la terre retournée)
-var _lawn: Dictionary = {} # Vector2i (case) -> Node3D (le gazon semé)
-var _dug_mesh: BoxMesh
-var _ridge_mesh: BoxMesh
-var _dug_mat: StandardMaterial3D
-var _ridge_mat: StandardMaterial3D
+## Carte du sol du terrain (une case = 1 m) : 0 = rien, 0.25 = labouré, 0.5 -> 1.0 = le gazon germe puis pousse.
+## Le shader du sol la lit pour changer la texture du terrain lui-même.
+const SOIL_X0 := -22
+const SOIL_Z0 := -46
+const SOIL_W := 44
+const SOIL_H := 40
+var _dug: Dictionary = {} # Vector2i (case) -> true : terre retournée
+var _lawn: Dictionary = {} # Vector2i (case) -> true : gazon semé
+var _soil_img: Image
+var _soil_tex: ImageTexture
 var _rng := RandomNumberGenerator.new()
 var _bark: ShaderMaterial
 var _canopy_hi: ArrayMesh
@@ -165,7 +183,7 @@ func _dig_cell(cell: Vector2i, delay: float) -> String:
 		var gn := g as Node3D
 		if gn != null and absf(gn.global_position.x - center.x) < 0.7 and absf(gn.global_position.z - center.z) < 0.7:
 			return "grass"
-	_add_dug_patch(cell, delay)
+	_mark_dug(cell, delay)
 	return "ok"
 
 
@@ -203,103 +221,47 @@ func get_lawn() -> Array:
 func restore_dug(cells: Array) -> void:
 	for c in cells:
 		if c is Vector2i and not _dug.has(c) and not _lawn.has(c):
-			_add_dug_patch(c, -1.0)
+			_mark_dug(c, -1.0)
 
 
 func restore_lawn(cells: Array) -> void:
 	for c in cells:
 		if c is Vector2i and not _dug.has(c) and not _lawn.has(c):
-			_add_dug_patch(c, -1.0)
-			_start_lawn(c, -1.0)
+			_lawn[c] = true
+			_set_soil(c, 1.0)
 
 
-## Une case de terre labourée. `delay` < 0 : posée directement ; sinon elle apparaît avec un petit rebond.
-func _add_dug_patch(cell: Vector2i, delay: float) -> void:
-	if _dug_mesh == null:
-		_dug_mesh = BoxMesh.new()
-		_dug_mesh.size = Vector3(0.96, 0.05, 0.96)
-		_ridge_mesh = BoxMesh.new()
-		_ridge_mesh.size = Vector3(0.86, 0.06, 0.13)
-		_dug_mat = StandardMaterial3D.new()
-		_dug_mat.albedo_color = Color("#7A5535")
-		_dug_mat.roughness = 1.0
-		_ridge_mat = StandardMaterial3D.new()
-		_ridge_mat.albedo_color = Color("#5A3E27")
-		_ridge_mat.roughness = 1.0
-	var patch := Node3D.new()
-	var center := Vector3(float(cell.x) + 0.5, 0.0, float(cell.y) + 0.5)
-	center.y = walkable(center).y
-	patch.position = center
-	var base := MeshInstance3D.new()
-	base.mesh = _dug_mesh
-	base.material_override = _dug_mat
-	base.position.y = 0.02
-	base.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	patch.add_child(base)
-	for i in 3: # les sillons de la terre retournée
-		var ridge := MeshInstance3D.new()
-		ridge.mesh = _ridge_mesh
-		ridge.material_override = _ridge_mat
-		ridge.position = Vector3(0.0, 0.05, (float(i) - 1.0) * 0.3)
-		ridge.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		patch.add_child(ridge)
-	add_child(patch)
-	_dug[cell] = patch
-	if delay >= 0.0:
-		patch.scale = Vector3(0.2, 0.2, 0.2)
-		var tw := patch.create_tween()
-		tw.tween_interval(delay)
-		tw.tween_property(patch, "scale", Vector3.ONE, 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-
-
-## Le gazon pousse sur une case labourée : des graines, puis des brins, puis une belle pelouse.
-## `delay` < 0 : déjà poussé (chargement d'une sauvegarde).
-func _start_lawn(cell: Vector2i, delay: float) -> void:
-	var patch := _dug.get(cell) as Node3D
-	if patch == null:
+## Écrit l'état d'une case dans la carte du sol : le shader change la texture du terrain.
+func _set_soil(cell: Vector2i, value: float) -> void:
+	var ix := cell.x - SOIL_X0
+	var iy := cell.y - SOIL_Z0
+	if _soil_img == null or ix < 0 or iy < 0 or ix >= SOIL_W or iy >= SOIL_H:
 		return
-	_dug.erase(cell)
-	_lawn[cell] = patch
-	var rng := RandomNumberGenerator.new()
-	rng.seed = cell.x * 73856093 ^ cell.y * 19349663
-	var greens := [Color("#86BC40"), Color("#7DB23C"), Color("#8FC448")]
-	var blade_greens := [Color("#9AD14F"), Color("#6FA83B"), Color("#86BC40")]
-	var grass := Node3D.new()
-	var tuft := MeshInstance3D.new()
-	var tuft_mesh := BoxMesh.new()
-	tuft_mesh.size = Vector3(0.99, 0.1, 0.99)
-	tuft.mesh = tuft_mesh
-	var tuft_mat := StandardMaterial3D.new()
-	tuft_mat.albedo_color = greens[rng.randi() % greens.size()]
-	tuft_mat.roughness = 1.0
-	tuft.material_override = tuft_mat
-	tuft.position.y = 0.03
-	tuft.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	grass.add_child(tuft)
-	var blade_mesh := BoxMesh.new()
-	blade_mesh.size = Vector3(0.035, 0.16, 0.035)
-	for i in 14:
-		var blade := MeshInstance3D.new()
-		blade.mesh = blade_mesh
-		var m := StandardMaterial3D.new()
-		m.albedo_color = blade_greens[rng.randi() % blade_greens.size()]
-		m.roughness = 1.0
-		blade.material_override = m
-		blade.position = Vector3(rng.randf_range(-0.44, 0.44), 0.11, rng.randf_range(-0.44, 0.44))
-		blade.rotation = Vector3(rng.randf_range(-0.3, 0.3), rng.randf_range(0.0, TAU), rng.randf_range(-0.3, 0.3))
-		blade.scale = Vector3(1.0, rng.randf_range(0.7, 1.4), 1.0)
-		blade.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		grass.add_child(blade)
-	patch.add_child(grass)
+	_soil_img.set_pixel(ix, iy, Color(value, 0.0, 0.0))
+	_soil_tex.update(_soil_img)
+
+
+## La terre est retournée. `delay` < 0 : tout de suite ; sinon après ce délai (effet de vague).
+func _mark_dug(cell: Vector2i, delay: float) -> void:
+	_dug[cell] = true
 	if delay < 0.0:
+		_set_soil(cell, 0.25)
 		return
-	grass.scale = Vector3(1.0, 0.0, 1.0)
-	var tw := grass.create_tween()
-	tw.tween_interval(delay + 1.1) # les graines germent
-	tw.tween_property(grass, "scale", Vector3(1.0, 0.45, 1.0), 0.9).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT) # les pousses
-	tw.tween_interval(0.7)
-	tw.tween_property(grass, "scale", Vector3.ONE, 0.7).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT) # la pelouse est prête
-	tw.tween_callback(func(): HitEffects.burst(self, patch.global_position + Vector3(0.0, 0.2, 0.0), {"color": Color("#B7E06A"), "dark": Color("#86BC40"), "amount": 5, "dir": Vector3.UP, "spread": 60.0, "vmin": 0.6, "vmax": 1.4, "life": 0.6, "gravity": 2.0, "size": Vector3(0.04, 0.04, 0.04), "unshaded": true}))
+	var tw := create_tween()
+	tw.tween_interval(delay)
+	tw.tween_callback(_set_soil.bind(cell, 0.25))
+
+
+## Le gazon pousse sur la terre : des graines, des pousses, puis une belle pelouse sur tout le terrain.
+func _start_lawn(cell: Vector2i, delay: float) -> void:
+	_dug.erase(cell)
+	_lawn[cell] = true
+	var tw := create_tween()
+	tw.tween_interval(maxf(delay, 0.0))
+	tw.tween_callback(_set_soil.bind(cell, 0.5)) # les graines sont semées
+	tw.tween_interval(1.0)
+	tw.tween_method(func(v: float): _set_soil(cell, v), 0.5, 1.0, 3.0).set_trans(Tween.TRANS_SINE) # les pousses sortent
+	tw.tween_callback(func(): HitEffects.burst(self, Vector3(float(cell.x) + 0.5, 0.2, float(cell.y) + 0.5), {"color": Color("#B7E06A"), "dark": Color("#86BC40"), "amount": 5, "dir": Vector3.UP, "spread": 60.0, "vmin": 0.6, "vmax": 1.4, "life": 0.6, "gravity": 2.0, "size": Vector3(0.04, 0.04, 0.04), "unshaded": true}))
 
 
 func walkable(pos: Vector3) -> Vector3:
@@ -413,6 +375,9 @@ func _build_ground() -> void:
 	shader.code = Island.HEADER + Island.BEND + Island.NOISE + GROUND_CODE
 	mat.shader = shader
 	mat.set_shader_parameter("curve", CURVE)
+	_soil_img = Image.create(SOIL_W, SOIL_H, false, Image.FORMAT_R8)
+	_soil_tex = ImageTexture.create_from_image(_soil_img)
+	mat.set_shader_parameter("soil_map", _soil_tex)
 	_materials.append(mat)
 	var plane := PlaneMesh.new()
 	plane.size = Vector2(GROUND_SIZE, GROUND_SIZE)

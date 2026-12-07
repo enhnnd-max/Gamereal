@@ -9,9 +9,9 @@ const Land := preload("res://scripts/game/land.gd")
 const WALK_SPEED := 3.4
 ## Caméra libre à la troisième personne : elle tourne autour du personnage dans tous les sens.
 const CAM_HEIGHT := 0.9 # point visé, à hauteur de poitrine
-const CAM_DISTANCE := 7.0
-const CAM_FOV := 48.0
-const START_PITCH := 0.5 # hauteur de départ de la caméra (en radians)
+const CAM_DISTANCE := 4.8 # cadrage rapproché : le personnage doit rester lisible sur mobile
+const CAM_FOV := 46.0
+const START_PITCH := 0.45 # vue trois-quarts, sans trop écraser le personnage
 const PITCH_MIN := 0.10 # presque à l'horizontale
 const PITCH_MAX := 1.30 # presque vue du dessus
 const LOOK_SENS := 0.0045 # radians par pixel glissé

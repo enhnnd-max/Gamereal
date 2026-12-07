@@ -1,6 +1,9 @@
 class_name CharacterModel
 extends Node3D
 signal pickup_finished(item_id: String)
+## Un coup d'outil : `swing_hit` au moment de l'impact, `swing_finished` quand le bras est revenu.
+signal swing_hit
+signal swing_finished
 ## Personnage : le corps vient du GLB `character_base.glb` (chemise, manches, pantalon,
 ## chaussures, mains, tête, oreilles, nez), tout le reste est construit en code
 ## (yeux, joues, bouche, cheveux, jupe) et les couleurs sont appliquées par matériaux.
@@ -33,6 +36,17 @@ const PANTS := Color("#6F5B4B")
 const SHOES := Color("#8B6B52")
 const MOUTH := Color("#6B3B3B")
 const PUPIL := Color("#1E1616")
+## Outil en main : position de la poignée (repère du bras droit) et inclinaison au repos (degrés).
+const TOOL_GRIP := Vector3(0.0, -0.29, 0.06)
+const TOOL_REST_TILT := -75.0
+## Les coups : angles du bras droit (rad) au début du geste (wind) et à l'impact (hit),
+## inclinaison du buste, torsion, inclinaison de l'outil (degrés), accroupissement et durées (s).
+const SWINGS := {
+	"axe": {"wind_x": -2.55, "hit_x": -0.8, "wind_z": -0.12, "hit_z": 0.0, "lean_wind": -0.10, "lean_hit": 0.30, "twist_wind": 0.25, "twist_hit": -0.25, "tilt_wind": -20.0, "tilt_hit": -75.0, "crouch_wind": 0.0, "crouch_hit": 0.35, "wind_t": 0.2, "hit_t": 0.09},
+	"pickaxe": {"wind_x": -2.7, "hit_x": -0.7, "wind_z": -0.12, "hit_z": 0.0, "lean_wind": -0.14, "lean_hit": 0.34, "twist_wind": 0.25, "twist_hit": -0.25, "tilt_wind": -20.0, "tilt_hit": -78.0, "crouch_wind": 0.0, "crouch_hit": 0.4, "wind_t": 0.24, "hit_t": 0.1},
+	"shovel": {"wind_x": -1.75, "hit_x": -0.5, "wind_z": 0.0, "hit_z": 0.0, "lean_wind": -0.04, "lean_hit": 0.28, "twist_wind": 0.0, "twist_hit": 0.0, "tilt_wind": -35.0, "tilt_hit": -88.0, "crouch_wind": 0.2, "crouch_hit": 0.9, "wind_t": 0.2, "hit_t": 0.1},
+	"scythe": {"wind_x": -1.3, "hit_x": -1.3, "wind_z": 1.1, "hit_z": -0.6, "lean_wind": 0.0, "lean_hit": 0.12, "twist_wind": 0.5, "twist_hit": -0.5, "tilt_wind": -60.0, "tilt_hit": -60.0, "crouch_wind": 0.0, "crouch_hit": 0.1, "wind_t": 0.22, "hit_t": 0.12},
+}
 
 var _skin_mat: StandardMaterial3D
 var _hair_mat: StandardMaterial3D
@@ -86,6 +100,13 @@ var _walk_t := 0.0
 var _pickup_active := false
 var _pickup_pose := 0.0
 var _pickup_tween: Tween
+var _tool_id := ""
+var _tool_pivot: Node3D
+var _tool_tween: Tween
+var _swing_active := false
+var _swing_pose := 0.0 # 0 -> 1 : armer le geste, 1 -> 2 : frapper, 2 -> 3 : revenir
+var _swing_params: Dictionary = {}
+var _swing_tween: Tween
 
 
 static func create(app: Dictionary) -> CharacterModel:
@@ -150,6 +171,60 @@ func play_pickup(item: Node3D, item_id: String) -> void:
 	_pickup_tween.tween_property(item, "scale", Vector3.ZERO, 0.18).set_delay(0.08)
 	_pickup_tween.tween_property(self, "_pickup_pose", 0.0, 0.25).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	_pickup_tween.tween_callback(_finish_pickup.bind(item, item_id))
+
+
+## Met un outil en main (ou le range avec ""). Apparition et rangement en douceur.
+func set_tool(tool_id: String, animate: bool = true) -> void:
+	if tool_id == _tool_id:
+		return
+	_tool_id = tool_id
+	if _tool_tween != null and _tool_tween.is_valid():
+		_tool_tween.kill()
+	# L'ancien outil rétrécit puis disparaît.
+	if _tool_pivot != null:
+		var old := _tool_pivot
+		_tool_pivot = null
+		if animate and is_inside_tree():
+			var out := old.create_tween()
+			out.tween_property(old, "scale", Vector3.ZERO, 0.14).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+			out.tween_callback(old.queue_free)
+		else:
+			old.queue_free()
+	if tool_id == "":
+		return
+	_tool_pivot = Node3D.new()
+	_tool_pivot.position = TOOL_GRIP
+	_tool_pivot.rotation_degrees.x = TOOL_REST_TILT
+	_tool_pivot.add_child(ToolModels.build(tool_id))
+	_arm_r.add_child(_tool_pivot)
+	if animate and is_inside_tree():
+		_tool_pivot.scale = Vector3.ZERO
+		_tool_tween = _tool_pivot.create_tween()
+		_tool_tween.tween_property(_tool_pivot, "scale", Vector3.ONE, 0.32).set_delay(0.08).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		bounce()
+
+
+## Un coup d'outil : le bras se lève, frappe, puis revient. Renvoie false si on ne peut pas frapper.
+func play_swing(tool_id: String) -> bool:
+	if not is_inside_tree() or _swing_active or _pickup_active or _tool_pivot == null:
+		return false
+	_swing_params = SWINGS.get(tool_id, SWINGS["axe"])
+	_swing_active = true
+	_swing_pose = 0.0
+	_swing_tween = create_tween()
+	_swing_tween.tween_property(self, "_swing_pose", 1.0, float(_swing_params["wind_t"])).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	_swing_tween.tween_property(self, "_swing_pose", 2.0, float(_swing_params["hit_t"])).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	_swing_tween.tween_callback(swing_hit.emit)
+	_swing_tween.tween_interval(0.08)
+	_swing_tween.tween_property(self, "_swing_pose", 3.0, 0.26).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_swing_tween.tween_callback(_finish_swing)
+	return true
+
+
+func _finish_swing() -> void:
+	_swing_active = false
+	_swing_pose = 0.0
+	swing_finished.emit()
 
 
 func _attach_pickup_item(item: Node3D) -> void:
@@ -230,6 +305,44 @@ func _animate_limbs(delta: float) -> void:
 			right_x = lerpf(-1.18, -0.48, tuck)
 			right_z = lerpf(0.06, -0.82, tuck)
 			crouch = 1.0 - tuck
+	# Coup d'outil : le bras droit, le buste et l'inclinaison de l'outil suivent le geste.
+	var lean := 0.0
+	var twist := 0.0
+	var tilt := TOOL_REST_TILT
+	if _swing_active:
+		var sp := _swing_params
+		var from_x := right_x
+		var from_z := right_z
+		var wind_x := float(sp["wind_x"])
+		var hit_x := float(sp["hit_x"])
+		var wind_z := float(sp["wind_z"])
+		var hit_z := float(sp["hit_z"])
+		if _swing_pose <= 1.0:
+			var k := _swing_pose
+			right_x = lerpf(from_x, wind_x, k)
+			right_z = lerpf(from_z, wind_z, k)
+			lean = float(sp["lean_wind"]) * k
+			twist = float(sp["twist_wind"]) * k
+			tilt = lerpf(TOOL_REST_TILT, float(sp["tilt_wind"]), k)
+			crouch = maxf(crouch, float(sp["crouch_wind"]) * k)
+		elif _swing_pose <= 2.0:
+			var k := _swing_pose - 1.0
+			right_x = lerpf(wind_x, hit_x, k)
+			right_z = lerpf(wind_z, hit_z, k)
+			lean = lerpf(float(sp["lean_wind"]), float(sp["lean_hit"]), k)
+			twist = lerpf(float(sp["twist_wind"]), float(sp["twist_hit"]), k)
+			tilt = lerpf(float(sp["tilt_wind"]), float(sp["tilt_hit"]), k)
+			crouch = maxf(crouch, lerpf(float(sp["crouch_wind"]), float(sp["crouch_hit"]), k))
+		else:
+			var k := _swing_pose - 2.0
+			right_x = lerpf(hit_x, from_x, k)
+			right_z = lerpf(hit_z, from_z, k)
+			lean = lerpf(float(sp["lean_hit"]), 0.0, k)
+			twist = lerpf(float(sp["twist_hit"]), 0.0, k)
+			tilt = lerpf(float(sp["tilt_hit"]), TOOL_REST_TILT, k)
+			crouch = maxf(crouch, lerpf(float(sp["crouch_hit"]), 0.0, k))
+	if _tool_pivot != null:
+		_tool_pivot.rotation_degrees.x = tilt
 	_arm_r.rotation.x = right_x
 	_arm_r.rotation.z = right_z
 
@@ -241,9 +354,9 @@ func _animate_limbs(delta: float) -> void:
 		_body_root.position.y = lerpf(walk_y, run_y, run) * move - 0.075 * crouch
 	var squash := (1.0 - absf(sn)) * 0.05 * run * move
 	_body_root.scale = Vector3(1.0 + squash * 0.6, 1.0 - squash, 1.0 + squash * 0.6)
-	_body_root.rotation.x = lerpf(0.04, 0.17, run) * move + 0.12 * crouch # légère inclinaison pendant la saisie
+	_body_root.rotation.x = lerpf(0.04, 0.17, run) * move + 0.12 * crouch + lean # légère inclinaison pendant la saisie et les coups
 	_body_root.rotation.z = sn * lerpf(0.055, 0.035, run) * move # dandinement
-	_upper.rotation.y = -sn * lerpf(0.10, 0.18, run) * move
+	_upper.rotation.y = -sn * lerpf(0.10, 0.18, run) * move + twist
 	# La tête compense le buste et rebondit avec un léger retard.
 	_head.rotation.x = -0.08 * run * move
 	_head.rotation.z = -sn * 0.035 * move

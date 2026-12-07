@@ -53,7 +53,7 @@ func _input(event: InputEvent) -> void:
 
 func _press(id: int, pos: Vector2) -> void:
 	for c in ignore_controls:
-		if is_instance_valid(c) and c.get_global_rect().grow(24.0).has_point(pos):
+		if is_instance_valid(c) and c.is_visible_in_tree() and c.get_global_rect().grow(24.0).has_point(pos):
 			return
 	var half := get_viewport_rect().size.x * 0.5
 	if pos.x < half:

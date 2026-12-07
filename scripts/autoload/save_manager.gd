@@ -30,6 +30,12 @@ func get_slot(slot: int) -> Dictionary:
 	var shells := maxi(0, int(cfg.get_value("progress", "shells", 0)))
 	var items: Dictionary = cfg.get_value("progress", "items", {"shell": shells})
 	items["shell"] = maxi(0, int(items.get("shell", shells)))
+	# Les outils du départ sont toujours dans le sac.
+	for tool_id in ItemDB.TOOL_IDS:
+		items[tool_id] = maxi(1, int(items.get(tool_id, 0)))
+	var equipped := str(cfg.get_value("progress", "equipped", ""))
+	if not ItemDB.is_tool(equipped):
+		equipped = ""
 	return {
 		"name": str(cfg.get_value("player", "name", "")),
 		"birth_month": int(cfg.get_value("player", "birth_month", 1)),
@@ -37,6 +43,7 @@ func get_slot(slot: int) -> Dictionary:
 		"hemisphere": str(cfg.get_value("player", "hemisphere", "north")),
 		"shells": shells,
 		"items": items,
+		"equipped": equipped,
 		"appearance": CharacterOptions.sanitize(app),
 	}
 
@@ -52,6 +59,7 @@ func save_slot(slot: int, data: Dictionary) -> bool:
 	items["shell"] = shells
 	cfg.set_value("progress", "shells", shells)
 	cfg.set_value("progress", "items", items)
+	cfg.set_value("progress", "equipped", str(data.get("equipped", "")))
 	var app := CharacterOptions.sanitize(data.get("appearance", {}))
 	for key in CharacterOptions.KEYS:
 		cfg.set_value("appearance", key, app[key])

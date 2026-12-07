@@ -2,7 +2,8 @@ extends Node3D
 ## Ton terrain au bord de la route : sol, forêt, ciel et ton personnage.
 ## Joystick à gauche pour marcher (dans la direction où regarde la caméra),
 ## glisser à droite pour tourner la caméra dans tous les sens.
-## Clavier : ZQSD / flèches pour marcher, A et E pour tourner la caméra.
+## Clavier : ZQSD / flèches pour marcher, A et E pour tourner la caméra,
+## F ou Espace pour ramasser / frapper avec l'outil en main, I pour ouvrir le sac.
 
 const Land := preload("res://scripts/game/land.gd")
 const WALK_SPEED := 3.4
@@ -16,6 +17,8 @@ const PITCH_MAX := 1.30 # presque vue du dessus
 const LOOK_SENS := 0.0045 # radians par pixel glissé
 const KEY_LOOK_SPEED := 1.8 # touches A / E sur ordinateur
 const DEADZONE := 0.12
+const SWING_REACH := 1.4 # distance (bord de la cible) à laquelle un coup d'outil porte
+const WRONG_REACH := 1.1 # distance à laquelle on remarque qu'on a pris le mauvais outil
 
 var _player: Node3D
 var _model: CharacterModel
@@ -25,10 +28,11 @@ var _back: Button
 var _collect_hint: Label
 var _ui_root: Control
 var _inventory_button: Button
-var _inventory_bubble: Control
-var _inventory_grid: GridContainer
-var _inventory_slots: Array[Button] = []
-var _use_menu: PanelContainer
+var _inventory: InventoryPanel
+var _equipped := "" # l'outil en main ("" = les mains vides)
+var _action_button: Button
+var _toast: Label
+var _toast_tween: Tween
 var _cam: Camera3D
 var _yaw := 0.0 # 0 = caméra derrière le personnage, qui regarde vers le fond du terrain
 var _pitch := START_PITCH
@@ -38,6 +42,10 @@ var _island: Land # le décor : route, forêt et ton terrain
 var _walk := 0.0
 var _leaving := false
 var _pickup_busy := false
+var _swing_busy := false
+var _swing_target: Node3D # la cible du coup en cours (le bon outil)
+var _swing_wrong: Node3D # ou l'élément touché avec le mauvais outil
+var _shake := 0.0 # secousse de caméra, décroît toute seule
 var SaveManager: Node:
 	get:
 		return get_node("/root/SaveManager")
@@ -51,6 +59,9 @@ func _ready() -> void:
 	if SaveManager.playing_slot >= 0:
 		data = SaveManager.get_slot(SaveManager.playing_slot)
 	var app: Dictionary = data.get("appearance", CharacterOptions.default_appearance())
+	_equipped = str(data.get("equipped", ""))
+	if not ItemDB.is_tool(_equipped):
+		_equipped = ""
 	_build_world()
 	_build_player(app)
 	_build_ui(str(data.get("name", "")))
@@ -99,7 +110,10 @@ func _build_player(app: Dictionary) -> void:
 	_model = CharacterModel.create(app)
 	_model.rotation.y = PI # tourné dos à la caméra au départ
 	_model.pickup_finished.connect(_on_pickup_finished)
+	_model.swing_hit.connect(_on_swing_hit)
+	_model.swing_finished.connect(_on_swing_finished)
 	_player.add_child(_model)
+	_model.set_tool(_equipped, false) # l'outil équipé à la dernière partie est déjà en main
 
 	_cam_pivot = Node3D.new()
 	_cam_pivot.position = Vector3(0.0, CAM_HEIGHT, 0.0)
@@ -145,8 +159,17 @@ func _build_ui(player_name: String) -> void:
 	top.add_child(_back)
 	_touch.ignore_controls.append(_back)
 
-	var slot_data: Dictionary = SaveManager.get_slot(SaveManager.playing_slot)
-	_build_inventory(root, slot_data.get("items", {"shell": int(slot_data.get("shells", 0))}))
+	# Le bouton d'action de l'outil en main (visible seulement quand un outil est équipé).
+	_action_button = UIFactory.make_round_button("axe", UIFactory.YELLOW, UIFactory.YELLOW_LIP, 150.0)
+	_action_button.pressed.connect(_try_swing)
+	root.add_child(_action_button)
+	_action_button.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	_action_button.offset_left = -260.0
+	_action_button.offset_top = -270.0
+	_action_button.offset_right = -110.0
+	_action_button.offset_bottom = -120.0
+	_touch.ignore_controls.append(_action_button)
+	_refresh_action_button(false)
 
 	_collect_hint = UIFactory.make_label("Touchez l'objet pour le ramasser", 30, UIFactory.TEXT, "body_bold")
 	_collect_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -154,10 +177,10 @@ func _build_ui(player_name: String) -> void:
 	_collect_hint.visible = false
 	root.add_child(_collect_hint)
 	_collect_hint.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-	_collect_hint.offset_left = -650.0
-	_collect_hint.offset_top = -250.0
-	_collect_hint.offset_right = -70.0
-	_collect_hint.offset_bottom = -205.0
+	_collect_hint.offset_left = -820.0
+	_collect_hint.offset_top = -210.0
+	_collect_hint.offset_right = -290.0
+	_collect_hint.offset_bottom = -165.0
 
 	var mid := CenterContainer.new()
 	mid.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -185,9 +208,28 @@ func _build_ui(player_name: String) -> void:
 	tw.tween_interval(7.0)
 	tw.tween_property(hint, "modulate:a", 0.0, 1.5)
 
+	# Petit message qui apparaît puis s'efface (mauvais outil, etc.).
+	_toast = UIFactory.make_label("", 42, UIFactory.TEXT, "display")
+	_toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_toast.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_toast.add_theme_constant_override("outline_size", 12)
+	_toast.add_theme_color_override("font_outline_color", Color.WHITE)
+	_toast.modulate.a = 0.0
+	root.add_child(_toast)
+	_toast.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	_toast.offset_top = -340.0
+	_toast.offset_bottom = -280.0
+
+	var slot_data: Dictionary = SaveManager.get_slot(SaveManager.playing_slot)
+	var items: Dictionary = slot_data.get("items", {"shell": int(slot_data.get("shells", 0))})
+	for tool_id in ItemDB.TOOL_IDS: # les outils du départ sont toujours dans le sac
+		items[tool_id] = maxi(1, int(items.get(tool_id, 0)))
+	# Ajouté en dernier : l'inventaire se dessine par-dessus tout le reste.
+	_build_inventory(root, items)
+
 
 func _build_inventory(root: Control, items: Dictionary) -> void:
-	# Bouton permanent, comme l’accès à la poche dans Animal Crossing.
+	# Bouton permanent, comme l'accès à la poche dans Animal Crossing.
 	_inventory_button = UIFactory.make_round_button("bag", UIFactory.CREAM_BTN, UIFactory.CREAM_LIP, 88.0)
 	_inventory_button.pressed.connect(_toggle_inventory)
 	root.add_child(_inventory_button)
@@ -198,136 +240,184 @@ func _build_inventory(root: Control, items: Dictionary) -> void:
 	_inventory_button.offset_bottom = 140.0
 	_touch.ignore_controls.append(_inventory_button)
 
-	# Grande poche ovale : fermée au départ, vide jusqu’au premier objet.
-	_inventory_bubble = Control.new()
-	root.add_child(_inventory_bubble)
-	_inventory_bubble.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	_inventory_bubble.offset_left = -560.0
-	_inventory_bubble.offset_top = 105.0
-	_inventory_bubble.offset_right = 560.0
-	_inventory_bubble.offset_bottom = 610.0
-	_inventory_bubble.visible = false
-
-	var cloud := PanelContainer.new()
-	cloud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var cloud_style := UIFactory.candy(Color("#FFFBE8"), Color("#DCCEA4"), 210, 8.0, 6)
-	cloud.add_theme_stylebox_override("panel", cloud_style)
-	_inventory_bubble.add_child(cloud)
-
-	var margin := MarginContainer.new()
-	margin.add_theme_constant_override("margin_left", 74)
-	margin.add_theme_constant_override("margin_top", 62)
-	margin.add_theme_constant_override("margin_right", 74)
-	margin.add_theme_constant_override("margin_bottom", 62)
-	cloud.add_child(margin)
-	var grid := GridContainer.new()
-	grid.columns = 8
-	grid.add_theme_constant_override("h_separation", 22)
-	grid.add_theme_constant_override("v_separation", 22)
-	margin.add_child(grid)
-	_inventory_grid = grid
-
-	_use_menu = PanelContainer.new()
-	_use_menu.visible = false
-	var menu_style := UIFactory.candy(Color("#FFFDF8"), UIFactory.CREAM_LIP, 34, 5.0, 4)
-	_use_menu.add_theme_stylebox_override("panel", menu_style)
-	root.add_child(_use_menu)
-	_use_menu.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	_use_menu.offset_left = -190.0
-	_use_menu.offset_top = 625.0
-	_use_menu.offset_right = 190.0
-	_use_menu.offset_bottom = 715.0
-	var use_button := UIFactory.make_icon_button("UTILISER", "", UIFactory.CREAM_BTN, UIFactory.CREAM_LIP, Vector2(380, 82), 30)
-	use_button.disabled = true
-	_use_menu.add_child(use_button)
-	_touch.ignore_controls.append(_use_menu)
-	_refresh_inventory(items)
-
-
-func _make_empty_inventory_slot() -> Control:
-	var slot := Panel.new()
-	slot.custom_minimum_size = Vector2(94, 74)
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color("#E9E4D1")
-	style.set_corner_radius_all(40)
-	slot.add_theme_stylebox_override("panel", style)
-	return slot
-
-
-func _make_inventory_slot(item_id: String, item_count: int) -> Button:
-	var slot := Button.new()
-	slot.custom_minimum_size = Vector2(94, 74)
-	slot.focus_mode = Control.FOCUS_NONE
-	slot.add_theme_stylebox_override("normal", UIFactory.candy(UIFactory.BLUE, UIFactory.BLUE_LIP, 34, 4.0, 3))
-	slot.add_theme_stylebox_override("hover", UIFactory.candy(UIFactory.BLUE.lightened(0.05), UIFactory.BLUE_LIP, 34, 4.0, 3))
-	slot.add_theme_stylebox_override("pressed", UIFactory.candy(UIFactory.BLUE.darkened(0.04), UIFactory.BLUE_LIP, 34, 2.0, 3))
-	slot.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
-	var shell_icon := IconRect.new()
-	shell_icon.kind = "shell" if item_id == "shell" else "object"
-	shell_icon.color = UIFactory.TEXT
-	shell_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	slot.add_child(shell_icon)
-	shell_icon.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 14)
-	var count_label := UIFactory.make_label(str(item_count), 24, UIFactory.TEXT, "display")
-	count_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	count_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	count_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	count_label.add_theme_color_override("font_outline_color", Color.WHITE)
-	count_label.add_theme_constant_override("outline_size", 6)
-	slot.add_child(count_label)
-	count_label.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	count_label.offset_left = -38.0
-	count_label.offset_top = 4.0
-	count_label.offset_right = -7.0
-	count_label.offset_bottom = 34.0
-	slot.pressed.connect(_toggle_use_menu)
-	return slot
-
-
-func _refresh_inventory(items: Dictionary) -> void:
-	if _inventory_grid == null:
-		return
-	for child in _inventory_grid.get_children():
-		_touch.ignore_controls.erase(child)
-		_inventory_grid.remove_child(child)
-		child.queue_free()
-	_inventory_slots.clear()
-	var item_ids := items.keys()
-	item_ids.sort()
-	for raw_id in item_ids:
-		var item_id := str(raw_id)
-		var count := maxi(0, int(items[raw_id]))
-		if count == 0 or _inventory_slots.size() >= 32:
-			continue
-		var slot := _make_inventory_slot(item_id, count)
-		_inventory_grid.add_child(slot)
-		_inventory_slots.append(slot)
-		_touch.ignore_controls.append(slot)
-	for i in range(32 - _inventory_slots.size()):
-		_inventory_grid.add_child(_make_empty_inventory_slot())
-	if _inventory_slots.is_empty():
-		_use_menu.visible = false
+	_inventory = InventoryPanel.new()
+	_inventory.setup(items, _equipped)
+	_inventory.equipped_changed.connect(_on_equipped_changed)
+	root.add_child(_inventory)
+	_inventory.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_touch.ignore_controls.append(_inventory) # ouvert, il bloque joystick et caméra
 
 
 func _toggle_inventory() -> void:
-	_inventory_bubble.visible = not _inventory_bubble.visible
-	_use_menu.visible = false
+	_inventory.toggle()
+	_bounce_control(_inventory_button)
 
 
-func _toggle_use_menu() -> void:
-	if _inventory_bubble.visible and not _inventory_slots.is_empty():
-		_use_menu.visible = not _use_menu.visible
+## Petit rebond d'un bouton (nouvel objet dans le sac, ouverture…).
+func _bounce_control(c: Control) -> void:
+	c.pivot_offset = c.size / 2.0
+	var tw := c.create_tween()
+	tw.tween_property(c, "scale", Vector2(1.18, 1.18), 0.08).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_property(c, "scale", Vector2.ONE, 0.35).set_trans(Tween.TRANS_ELASTIC).set_ease(Tween.EASE_OUT)
 
+
+# --- Outil en main ----------------------------------------------------------------
+
+## Appelé quand on (dé)équipe un outil dans l'inventaire. Un seul outil à la fois :
+## l'inventaire a déjà rangé l'ancien, on met à jour la main, le bouton d'action et la sauvegarde.
+func _on_equipped_changed(tool_id: String) -> void:
+	_equipped = tool_id
+	_model.set_tool(tool_id)
+	_refresh_action_button(true)
+	if SaveManager.playing_slot >= 0:
+		var data: Dictionary = SaveManager.get_slot(SaveManager.playing_slot)
+		if not data.is_empty():
+			data["equipped"] = tool_id
+			SaveManager.save_slot(SaveManager.playing_slot, data)
+	var audio := get_node_or_null("/root/AudioManager")
+	if audio != null:
+		audio.play_equip()
+
+
+func _refresh_action_button(animate: bool) -> void:
+	if _action_button == null:
+		return
+	if _equipped == "":
+		_action_button.visible = false
+		return
+	var icon := _action_button.get_child(0) as IconRect
+	if icon != null:
+		icon.kind = str(ItemDB.info(_equipped)["icon"])
+	_action_button.visible = true
+	_action_button.pivot_offset = _action_button.custom_minimum_size / 2.0
+	if animate:
+		_action_button.scale = Vector2.ONE * 0.4
+		var tw := _action_button.create_tween()
+		tw.tween_property(_action_button, "scale", Vector2.ONE, 0.4).set_delay(0.1).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	else:
+		_action_button.scale = Vector2.ONE
+
+
+## Le bouton d'action (ou F / Espace) : on frappe avec l'outil en main.
+func _try_swing() -> void:
+	if _equipped == "" or _pickup_busy or _swing_busy or _leaving or _inventory.is_open():
+		return
+	var target_group := str(ItemDB.info(_equipped).get("target", ""))
+	_swing_target = _nearest_in_group(target_group, SWING_REACH)
+	_swing_wrong = null
+	if _swing_target == null:
+		_swing_wrong = _nearest_other(target_group)
+	# Le personnage se tourne vers ce qu'il va frapper.
+	var face: Node3D = _swing_target if _swing_target != null else _swing_wrong
+	if face != null:
+		var d := Vector3(face.global_position.x - _player.global_position.x, 0.0, face.global_position.z - _player.global_position.z)
+		if d.length_squared() > 0.001:
+			_model.rotation.y = atan2(d.x, d.z)
+	if not _model.play_swing(_equipped):
+		return
+	_swing_busy = true
+	_model.walk_amount = 0.0
+	_collect_hint.visible = false
+
+
+## Le décor du groupe donné (tree, rock, tall_grass) le plus proche, à portée de coup.
+func _nearest_in_group(group: String, reach: float) -> Node3D:
+	var best: Node3D = null
+	var best_d := reach
+	if group == "":
+		return null
+	for n in get_tree().get_nodes_in_group(group):
+		var node := n as Node3D
+		if node == null:
+			continue
+		var d := Vector2(node.global_position.x - _player.position.x, node.global_position.z - _player.position.z).length()
+		d -= float(node.get_meta("radius", 0.0))
+		if d < best_d:
+			best = node
+			best_d = d
+	return best
+
+
+## Un élément du décor tout proche qui demande un autre outil que celui en main.
+func _nearest_other(own_group: String) -> Node3D:
+	var best: Node3D = null
+	var best_d := WRONG_REACH
+	for group in ["tree", "rock", "tall_grass"]:
+		if group == own_group:
+			continue
+		var node := _nearest_in_group(group, best_d)
+		if node == null:
+			continue
+		best = node
+		best_d = Vector2(node.global_position.x - _player.position.x, node.global_position.z - _player.position.z).length() - float(node.get_meta("radius", 0.0))
+	return best
+
+
+## L'impact du coup : effets sur la cible, secousse de caméra, bruit.
+func _on_swing_hit() -> void:
+	var forward := Vector3(sin(_model.rotation.y), 0.0, cos(_model.rotation.y))
+	var audio := get_node_or_null("/root/AudioManager")
+	if is_instance_valid(_swing_target):
+		var kind := str(_swing_target.get_meta("kind", ""))
+		HitEffects.hit(self, _swing_target, _player.position)
+		_shake = maxf(_shake, HitEffects.shake_for(kind))
+		if audio != null:
+			audio.play_hit("wood" if kind == "tree" else ("stone" if kind == "rock" else "grass"))
+	elif _equipped == "shovel":
+		HitEffects.dig(self, _player.position + forward * 0.9)
+		_shake = maxf(_shake, 0.035)
+		if audio != null:
+			audio.play_hit("dig")
+	elif is_instance_valid(_swing_wrong):
+		var needed := ItemDB.tool_for_target(str(_swing_wrong.get_meta("kind", "")))
+		HitEffects.wrong(self, _swing_wrong, _player.position)
+		_shake = maxf(_shake, 0.025)
+		if needed != "":
+			_show_toast("Il te faut %s pour ça" % str(ItemDB.info(needed)["the"]))
+		if audio != null:
+			audio.play_hit("wrong")
+	else:
+		HitEffects.air(self, _player.position + forward * 0.9)
+		if audio != null:
+			audio.play_hit("miss")
+
+
+func _on_swing_finished() -> void:
+	_swing_busy = false
+	_swing_target = null
+	_swing_wrong = null
+	_update_interaction()
+
+
+func _show_toast(text: String) -> void:
+	if _toast == null:
+		return
+	_toast.text = text
+	if _toast_tween != null and _toast_tween.is_valid():
+		_toast_tween.kill()
+	_toast.modulate.a = 0.0
+	_toast_tween = create_tween()
+	_toast_tween.tween_property(_toast, "modulate:a", 1.0, 0.15)
+	_toast_tween.tween_interval(1.6)
+	_toast_tween.tween_property(_toast, "modulate:a", 0.0, 0.4)
+
+
+# --- Boucle de jeu ------------------------------------------------------------------
 
 func _process(delta: float) -> void:
+	var ui_open := _inventory != null and _inventory.is_open()
+
 	# Caméra : glisser sur la moitié droite de l'écran (ou A / E au clavier).
 	var look := _touch.consume_look()
+	if ui_open:
+		look = Vector2.ZERO
 	_yaw -= look.x * LOOK_SENS
 	_pitch = clampf(_pitch + look.y * LOOK_SENS, PITCH_MIN, PITCH_MAX)
-	if Input.is_physical_key_pressed(KEY_Q):
-		_yaw += KEY_LOOK_SPEED * delta
-	if Input.is_physical_key_pressed(KEY_E):
-		_yaw -= KEY_LOOK_SPEED * delta
+	if not ui_open:
+		if Input.is_physical_key_pressed(KEY_Q):
+			_yaw += KEY_LOOK_SPEED * delta
+		if Input.is_physical_key_pressed(KEY_E):
+			_yaw -= KEY_LOOK_SPEED * delta
 
 	# Déplacement : joystick + clavier (touches physiques : ZQSD sur un clavier AZERTY).
 	var v := _touch.move_vector
@@ -345,7 +435,7 @@ func _process(delta: float) -> void:
 	var amount := v.length()
 	if amount < DEADZONE:
 		amount = 0.0
-	if _pickup_busy:
+	if _pickup_busy or _swing_busy or ui_open:
 		amount = 0.0
 	if amount > 0.0:
 		# « Haut » sur le joystick = tout droit devant la caméra, quelle que soit son orientation.
@@ -370,6 +460,12 @@ func _update_camera(delta: float) -> void:
 	_island.set_focus(_cam_pivot.position.z)
 	_cam_pivot.rotation = Vector3(-_pitch, _yaw, 0.0)
 	_cam.position.z = _distance
+	# Secousse des coups : décroît vite, jamais au repos.
+	_shake = lerpf(_shake, 0.0, 1.0 - exp(-12.0 * delta))
+	if _shake < 0.002:
+		_shake = 0.0
+	_cam.h_offset = randf_range(-1.0, 1.0) * _shake
+	_cam.v_offset = randf_range(-1.0, 1.0) * _shake
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -380,22 +476,36 @@ func _unhandled_input(event: InputEvent) -> void:
 		if _try_tap_pickup(event.position):
 			get_viewport().set_input_as_handled()
 	if event is InputEventKey and event.pressed and not event.echo:
+		if event.is_action_pressed("ui_cancel"):
+			if _inventory.is_open():
+				_inventory.close()
+			else:
+				_leave()
+			get_viewport().set_input_as_handled()
+			return
+		if event.physical_keycode == KEY_I or event.physical_keycode == KEY_TAB:
+			_toggle_inventory()
+			get_viewport().set_input_as_handled()
+			return
+		if _inventory.is_open():
+			return
 		if event.physical_keycode == KEY_F or event.physical_keycode == KEY_SPACE:
 			var item := _island.get_collectible_near(_player.position, 1.1)
 			if item != null:
 				_begin_pickup(item)
-		if event.is_action_pressed("ui_cancel"):
-			_leave()
+			else:
+				_try_swing()
 
 
 func _update_interaction() -> void:
 	if _collect_hint == null or not is_instance_valid(_collect_hint):
 		return
-	_collect_hint.visible = not _pickup_busy and _island.get_collectible_near(_player.position, 1.1) != null
+	var ui_open := _inventory != null and _inventory.is_open()
+	_collect_hint.visible = not _pickup_busy and not _swing_busy and not ui_open and _island.get_collectible_near(_player.position, 1.1) != null
 
 
 func _try_tap_pickup(screen_position: Vector2) -> bool:
-	if _pickup_busy or _island == null:
+	if _pickup_busy or _swing_busy or _island == null or _inventory.is_open():
 		return false
 	var item := _island.get_collectible_near(_player.position, 1.1)
 	if item == null:
@@ -411,7 +521,7 @@ func _try_tap_pickup(screen_position: Vector2) -> bool:
 
 
 func _begin_pickup(item: Node3D) -> bool:
-	if _pickup_busy or not _island.begin_collect(item):
+	if _pickup_busy or _swing_busy or not _island.begin_collect(item):
 		return false
 	var item_data := _island.get_collectible_data(item)
 	var item_id := str(item_data.get("id", "object"))
@@ -434,7 +544,8 @@ func _on_pickup_finished(item_id: String) -> void:
 		data["items"] = items
 		data["shells"] = int(items.get("shell", data.get("shells", 0)))
 		SaveManager.save_slot(SaveManager.playing_slot, data)
-		_refresh_inventory(items)
+		_inventory.set_items(items)
+		_bounce_control(_inventory_button) # le sac tressaute : il y a du nouveau dedans
 	var audio := get_node_or_null("/root/AudioManager")
 	if audio != null:
 		audio.play_pickup()

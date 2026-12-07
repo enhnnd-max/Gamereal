@@ -1,7 +1,8 @@
 class_name IconRect
 extends Control
 ## Icônes vectorielles dessinées par code (aucune image).
-## kind : play, gear, star, chevron, chevron_r, leaf, plus, bag, shell, object
+## kind : play, gear, star, chevron, chevron_r, leaf, plus, bag, shell, object,
+## check, axe, scythe, pickaxe, shovel
 
 var kind := "play":
 	set(v):
@@ -9,6 +10,7 @@ var kind := "play":
 		queue_redraw()
 var color := Color("#5A3F2B")
 var hole_color := Color.WHITE # couleur du trou de l'engrenage (= fond du bouton)
+var accent := Color("#E9EFF3") # métal des outils (la tête), le manche prend `color`
 
 
 func _draw() -> void:
@@ -94,6 +96,81 @@ func _draw() -> void:
 			draw_style_box(_rounded_icon_box(color, 0.10 * s), bag)
 			draw_arc(c + Vector2(0, -0.17) * s, 0.18 * s, PI, TAU, 16, color, s * 0.07, true)
 			draw_circle(c + Vector2(0, 0.04) * s, s * 0.045, Color(1, 1, 1, 0.55))
+		"check":
+			var w := s * 0.15
+			var a := c + Vector2(-0.24, 0.02) * s
+			var b := c + Vector2(-0.06, 0.2) * s
+			var d := c + Vector2(0.26, -0.2) * s
+			draw_polyline(PackedVector2Array([a, b, d]), color, w, true)
+			for p in [a, b, d]:
+				draw_circle(p, w / 2.0, color)
+		"axe":
+			var rot := 0.45
+			var bottom := _rp(Vector2(0.0, 0.42), rot, c, s)
+			var top := _rp(Vector2(0.0, -0.36), rot, c, s)
+			draw_line(bottom, top, color, s * 0.1, true)
+			draw_circle(bottom, s * 0.05, color)
+			var head := PackedVector2Array()
+			for p in [Vector2(0.04, -0.42), Vector2(0.24, -0.46), Vector2(0.36, -0.40), Vector2(0.31, -0.24), Vector2(0.36, -0.08), Vector2(0.24, -0.02), Vector2(0.04, -0.07)]:
+				head.append(_rp(p, rot, c, s))
+			draw_colored_polygon(head, accent)
+			draw_polyline(head + PackedVector2Array([head[0]]), color, s * 0.045, true)
+			draw_line(_rp(Vector2(0.33, -0.36), rot, c, s), _rp(Vector2(0.33, -0.12), rot, c, s), Color(1, 1, 1, 0.9), s * 0.035, true)
+		"pickaxe":
+			var rot := 0.45
+			var bottom := _rp(Vector2(0.0, 0.44), rot, c, s)
+			var top := _rp(Vector2(0.0, -0.32), rot, c, s)
+			draw_line(bottom, top, color, s * 0.1, true)
+			draw_circle(bottom, s * 0.05, color)
+			var arc := PackedVector2Array()
+			for i in 15:
+				var a := lerpf(-2.65, -0.49, float(i) / 14.0)
+				arc.append(_rp(Vector2(cos(a), sin(a)) * 0.44 + Vector2(0.0, 0.12), rot, c, s))
+			draw_polyline(arc, color, s * 0.17, true)
+			draw_polyline(arc, accent, s * 0.09, true)
+			for p in [arc[0], arc[arc.size() - 1]]:
+				draw_circle(p, s * 0.085, color)
+				draw_circle(p, s * 0.045, accent)
+		"shovel":
+			var rot := 0.35
+			var top := _rp(Vector2(0.0, -0.3), rot, c, s)
+			draw_line(top, _rp(Vector2(0.0, 0.08), rot, c, s), color, s * 0.1, true)
+			var grip_a := _rp(Vector2(-0.13, -0.34), rot, c, s)
+			var grip_b := _rp(Vector2(0.13, -0.34), rot, c, s)
+			draw_line(grip_a, grip_b, color, s * 0.09, true)
+			draw_circle(grip_a, s * 0.045, color)
+			draw_circle(grip_b, s * 0.045, color)
+			var blade := PackedVector2Array()
+			for p in [Vector2(-0.17, 0.04), Vector2(0.17, 0.04), Vector2(0.19, 0.24), Vector2(0.0, 0.47), Vector2(-0.19, 0.24)]:
+				blade.append(_rp(p, rot, c, s))
+			draw_colored_polygon(blade, accent)
+			draw_polyline(blade + PackedVector2Array([blade[0]]), color, s * 0.045, true)
+			draw_line(_rp(Vector2(-0.09, 0.11), rot, c, s), _rp(Vector2(-0.09, 0.26), rot, c, s), Color(1, 1, 1, 0.9), s * 0.035, true)
+		"scythe":
+			var rot := 0.2
+			var bottom := _rp(Vector2(0.14, 0.44), rot, c, s)
+			var top := _rp(Vector2(0.14, -0.32), rot, c, s)
+			draw_line(bottom, top, color, s * 0.1, true)
+			draw_circle(bottom, s * 0.05, color)
+			for y in [-0.02, 0.2]:
+				draw_line(_rp(Vector2(0.14, y), rot, c, s), _rp(Vector2(0.27, y + 0.03), rot, c, s), color, s * 0.07, true)
+			var p0 := Vector2(0.14, -0.32)
+			var p1 := Vector2(-0.34, -0.58)
+			var p2 := Vector2(-0.42, -0.04)
+			var blade := PackedVector2Array()
+			for i in 15:
+				var t := float(i) / 14.0
+				var u := 1.0 - t
+				blade.append(_rp(p0 * (u * u) + p1 * (2.0 * u * t) + p2 * (t * t), rot, c, s))
+			draw_polyline(blade, color, s * 0.15, true)
+			draw_polyline(blade, accent, s * 0.085, true)
+			draw_circle(blade[blade.size() - 1], s * 0.075, color)
+			draw_circle(blade[blade.size() - 1], s * 0.04, accent)
+
+
+## Point du dessin (repère « manche vertical ») incliné de `rot` autour du centre.
+func _rp(p: Vector2, rot: float, c: Vector2, s: float) -> Vector2:
+	return c + p.rotated(rot) * s
 
 
 func _rounded_icon_box(fill: Color, radius: float) -> StyleBoxFlat:

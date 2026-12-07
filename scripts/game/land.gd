@@ -412,6 +412,7 @@ func _build_plot_trees() -> void:
 		tree.add_to_group("tree")
 		tree.set_meta("kind", "tree")
 		tree.set_meta("hp", 3)
+		tree.set_meta("radius", 0.38 * scale_f)
 		_obstacles.append(Vector3(p.x, p.y, 0.38 * scale_f))
 
 
@@ -433,6 +434,7 @@ func _build_rocks() -> void:
 		rock.add_to_group("rock")
 		rock.set_meta("kind", "rock")
 		rock.set_meta("hp", 3 if size < 1.0 else 5)
+		rock.set_meta("radius", size * 0.85)
 		_obstacles.append(Vector3(p.x, p.y, size * 0.85))
 
 
@@ -483,3 +485,4 @@ func _build_grass() -> void:
 		g.add_to_group("tall_grass")
 		g.set_meta("kind", "tall_grass")
 		g.set_meta("hp", 1)
+		g.set_meta("radius", 0.25)

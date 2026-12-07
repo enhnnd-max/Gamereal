@@ -31,6 +31,8 @@ var _inventory_button: Button
 var _inventory: InventoryPanel
 var _equipped := "" # l'outil en main ("" = les mains vides)
 var _action_button: Button
+var _progress_pill: PanelContainer
+var _progress_label: Label
 var _toast: Label
 var _toast_tween: Tween
 var _cam: Camera3D
@@ -209,6 +211,33 @@ func _build_ui(player_name: String) -> void:
 	var tw := create_tween()
 	tw.tween_interval(7.0)
 	tw.tween_property(hint, "modulate:a", 0.0, 1.5)
+
+	# Compteur de progression : part du terrain refaite en gazon.
+	_progress_pill = PanelContainer.new()
+	_progress_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var pill_style := UIFactory.candy(UIFactory.CREAM_BTN, UIFactory.CREAM_LIP, 34, 5.0, 4)
+	pill_style.content_margin_left = 30
+	pill_style.content_margin_right = 30
+	pill_style.content_margin_top = 6
+	pill_style.content_margin_bottom = 10
+	_progress_pill.add_theme_stylebox_override("panel", pill_style)
+	var pill_row := HBoxContainer.new()
+	pill_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pill_row.add_theme_constant_override("separation", 12)
+	_progress_pill.add_child(pill_row)
+	var pill_icon := IconRect.new()
+	pill_icon.kind = "leaf"
+	pill_icon.color = UIFactory.GREEN_FILL
+	pill_icon.custom_minimum_size = Vector2(36, 36)
+	pill_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pill_row.add_child(pill_icon)
+	_progress_label = UIFactory.make_label("", 32, UIFactory.TEXT, "display")
+	_progress_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pill_row.add_child(_progress_label)
+	root.add_child(_progress_pill)
+	_progress_pill.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP, Control.PRESET_MODE_MINSIZE)
+	_progress_pill.offset_top = 150.0
+	_refresh_progress(false)
 
 	# Petit message qui apparaît puis s'efface (mauvais outil, etc.).
 	_toast = UIFactory.make_label("", 42, UIFactory.TEXT, "display")
@@ -426,6 +455,25 @@ func _save_terrain() -> void:
 	SaveManager.save_slot(SaveManager.playing_slot, data)
 
 
+## Met à jour le compteur « terrain refait » ; il rebondit quand il change.
+func _refresh_progress(animate: bool) -> void:
+	if _progress_label == null:
+		return
+	var ratio := _island.lawn_ratio()
+	var percent := int(floor(ratio * 100.0))
+	if ratio > 0.0 and percent == 0:
+		_progress_label.text = "Gazon < 1 %"
+	else:
+		_progress_label.text = "Gazon %d %%" % percent
+	_progress_pill.visible = true
+	if animate:
+		_progress_pill.reset_size()
+		_progress_pill.pivot_offset = _progress_pill.size / 2.0
+		var tw := _progress_pill.create_tween()
+		tw.tween_property(_progress_pill, "scale", Vector2(1.14, 1.14), 0.1).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		tw.tween_property(_progress_pill, "scale", Vector2.ONE, 0.4).set_trans(Tween.TRANS_ELASTIC).set_ease(Tween.EASE_OUT)
+
+
 func _item_count(item_id: String) -> int:
 	if SaveManager.playing_slot < 0:
 		return 0
@@ -443,6 +491,7 @@ func _sow(forward: Vector3, audio: Node) -> void:
 		HitEffects.sow(self, spot, _player.position)
 		_spend_item("grass_seed", used)
 		_save_terrain()
+		_refresh_progress(true)
 		_show_toast("Le gazon va pousser…")
 		if audio != null:
 			audio.play_hit("grass")

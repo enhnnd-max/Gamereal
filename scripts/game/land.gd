@@ -212,6 +212,11 @@ func get_dug() -> Array:
 	return _dug.keys()
 
 
+## Part du terrain recouverte de gazon, de 0.0 à 1.0.
+func lawn_ratio() -> float:
+	return float(_lawn.size()) / float(SOIL_W * SOIL_H)
+
+
 ## Les cases où le gazon a été semé (à sauvegarder).
 func get_lawn() -> Array:
 	return _lawn.keys()

@@ -20,9 +20,17 @@ static func build(tool_id: String) -> Node3D:
 			_shovel(root)
 		"scythe":
 			_scythe(root)
+		"hammer":
+			_hammer(root)
 		"grass_seed":
 			_seed_pouch(root)
 	return root
+
+
+static func _hammer(root: Node3D) -> void:
+	_rod(root, 0.34, 0.015, Vector3(0.0, -0.12, 0.0), _mat(WOOD))
+	_box(root, Vector3(0.07, 0.08, 0.17), Vector3(0.0, -0.3, 0.0), _mat(STEEL))
+	_box(root, Vector3(0.075, 0.05, 0.03), Vector3(0.0, -0.3, 0.1), _mat(EDGE))
 
 
 ## Petit sac de graines tenu au creux de la main.

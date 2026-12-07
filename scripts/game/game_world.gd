@@ -31,7 +31,9 @@ var _inventory_button: Button
 var _inventory: InventoryPanel
 var _equipped := "" # l'outil en main ("" = les mains vides)
 var _action_button: Button
+var _items_cache: Dictionary = {} # le contenu du sac, pour l'aperçu (évite de relire la sauvegarde à chaque image)
 var _celebrated := false
+var _build_edge := Vector3i.ZERO # l'arête visée par le marteau pour le coup en cours
 var _progress_pill: PanelContainer
 var _progress_label: Label
 var _toast: Label
@@ -68,6 +70,7 @@ func _ready() -> void:
 	_build_world()
 	_island.restore_dug(data.get("dug", []))
 	_island.restore_lawn(data.get("lawn", []))
+	_island.walls().restore(data.get("walls", []))
 	_build_player(app)
 	_build_ui(str(data.get("name", "")))
 	var audio := get_node_or_null("/root/AudioManager")
@@ -273,6 +276,7 @@ func _build_inventory(root: Control, items: Dictionary) -> void:
 	_touch.ignore_controls.append(_inventory_button)
 
 	_inventory = InventoryPanel.new()
+	_items_cache = items.duplicate()
 	_inventory.setup(items, _equipped)
 	_inventory.equipped_changed.connect(_on_equipped_changed)
 	root.add_child(_inventory)
@@ -336,7 +340,19 @@ func _try_swing() -> void:
 		return
 	var target_group := str(ItemDB.info(_equipped).get("target", ""))
 	_swing_wrong = null
-	if _equipped == "grass_seed":
+	if _equipped == "hammer":
+		_swing_target = null
+		_build_edge = _hammer_edge()
+		var walls := _island.walls()
+		if not walls.has_wall(_build_edge):
+			var why := walls.can_place(_build_edge, _player.position)
+			if why != "":
+				_show_toast(_wall_problem(why))
+				return
+			if _item_count("wood") < Walls.COST:
+				_show_toast("Il te faut %d bois pour un mur" % Walls.COST)
+				return
+	elif _equipped == "grass_seed":
 		_swing_target = null
 		if _item_count("grass_seed") <= 0:
 			_show_toast("Tu n'as plus de graines")
@@ -398,6 +414,9 @@ func _on_swing_hit() -> void:
 	if _equipped == "grass_seed":
 		_sow(forward, audio)
 		return
+	if _equipped == "hammer":
+		_hammer_hit(audio)
+		return
 	if is_instance_valid(_swing_target):
 		var kind := str(_swing_target.get_meta("kind", ""))
 		var hp := int(_swing_target.get_meta("hp", 1)) - 1
@@ -453,6 +472,7 @@ func _save_terrain() -> void:
 	var data: Dictionary = SaveManager.get_slot(SaveManager.playing_slot)
 	data["dug"] = _island.get_dug()
 	data["lawn"] = _island.get_lawn()
+	data["walls"] = _island.walls().get_edges()
 	SaveManager.save_slot(SaveManager.playing_slot, data)
 
 
@@ -491,6 +511,66 @@ func _celebrate() -> void:
 		await get_tree().create_timer(0.25).timeout
 
 
+## L'arête de la grille visée par le marteau : juste devant le joueur.
+func _hammer_edge() -> Vector3i:
+	var forward := Vector3(sin(_model.rotation.y), 0.0, cos(_model.rotation.y))
+	return Walls.nearest_edge(_player.position + forward * 1.5, _player.position)
+
+
+func _wall_problem(why: String) -> String:
+	match why:
+		"outside":
+			return "Construis plutôt sur ton terrain"
+		"obstacle":
+			return "Un arbre ou un caillou gêne"
+		"grass":
+			return "Fauche d'abord les hautes herbes"
+		_:
+			return "Recule un peu, tu es sur l'emplacement"
+
+
+## L'aperçu du mur suit le joueur tant que le marteau est en main.
+func _update_wall_ghost(ui_open: bool) -> void:
+	var walls := _island.walls()
+	if _equipped != "hammer" or ui_open or _leaving:
+		walls.hide_ghost()
+		return
+	var e := _hammer_edge()
+	if walls.has_wall(e):
+		walls.show_ghost(e, "remove")
+	elif walls.can_place(e, _player.position) == "" and _item_count_cached("wood") >= Walls.COST:
+		walls.show_ghost(e, "ok")
+	else:
+		walls.show_ghost(e, "bad")
+
+
+## Le coup de marteau tombe : pose le mur visé, ou retire celui qui y est.
+func _hammer_hit(audio: Node) -> void:
+	var walls := _island.walls()
+	var e := _build_edge
+	var mid := Walls.edge_mid(e)
+	var at := Vector3(mid.x, 0.0, mid.y)
+	if walls.has_wall(e):
+		walls.remove(e)
+		_give_item("wood", Walls.COST, at)
+		if audio != null:
+			audio.play_hit("wood")
+	elif walls.can_place(e, _player.position) == "":
+		walls.place(e, true)
+		_spend_item("wood", Walls.COST)
+		_shake = maxf(_shake, 0.03)
+		if audio != null:
+			audio.play_hit("wood")
+	else:
+		HitEffects.air(self, at)
+		return
+	_save_terrain()
+
+
+func _item_count_cached(item_id: String) -> int:
+	return int(_items_cache.get(item_id, 0))
+
+
 func _item_count(item_id: String) -> int:
 	if SaveManager.playing_slot < 0:
 		return 0
@@ -527,6 +607,7 @@ func _spend_item(item_id: String, amount: int) -> void:
 	items[item_id] = maxi(0, int(items.get(item_id, 0)) - amount)
 	data["items"] = items
 	SaveManager.save_slot(SaveManager.playing_slot, data)
+	_items_cache = items.duplicate()
 	_inventory.set_items(items)
 
 
@@ -557,6 +638,7 @@ func _give_item(item_id: String, amount: int, at: Vector3) -> void:
 	data["items"] = items
 	data["shells"] = int(items.get("shell", data.get("shells", 0)))
 	SaveManager.save_slot(SaveManager.playing_slot, data)
+	_items_cache = items.duplicate()
 	_inventory.set_items(items)
 	_bounce_control(_inventory_button)
 	HitEffects.pop_text(self, at + Vector3(0.0, 1.5, 0.0), "+%d %s" % [amount, str(ItemDB.info(item_id)["name"])], UIFactory.GREEN)
@@ -634,6 +716,7 @@ func _process(delta: float) -> void:
 	_model.walk_amount = _walk
 	_update_camera(delta)
 	_update_interaction()
+	_update_wall_ghost(ui_open)
 
 
 func _update_camera(delta: float) -> void:
@@ -727,6 +810,7 @@ func _on_pickup_finished(item_id: String) -> void:
 		data["items"] = items
 		data["shells"] = int(items.get("shell", data.get("shells", 0)))
 		SaveManager.save_slot(SaveManager.playing_slot, data)
+		_items_cache = items.duplicate()
 		_inventory.set_items(items)
 		_bounce_control(_inventory_button) # le sac tressaute : il y a du nouveau dedans
 	var audio := get_node_or_null("/root/AudioManager")

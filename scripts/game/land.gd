@@ -98,6 +98,7 @@ var _dug: Dictionary = {} # Vector2i (case) -> true : terre retournée
 var _lawn: Dictionary = {} # Vector2i (case) -> true : gazon semé
 var _soil_img: Image
 var _soil_tex: ImageTexture
+var _walls: Walls
 var _rng := RandomNumberGenerator.new()
 var _bark: ShaderMaterial
 var _canopy_hi: ArrayMesh
@@ -115,6 +116,9 @@ func _ready() -> void:
 	_build_plot_trees()
 	_build_rocks()
 	_build_grass()
+	_walls = Walls.new()
+	_walls.land = self
+	add_child(_walls)
 	set_focus(0.0)
 
 
@@ -279,6 +283,32 @@ func _start_lawn(cell: Vector2i, delay: float) -> void:
 	tw.tween_callback(func(): HitEffects.burst(self, Vector3(float(cell.x) + 0.5, 0.2, float(cell.y) + 0.5), {"color": Color("#B7E06A"), "dark": Color("#86BC40"), "amount": 5, "dir": Vector3.UP, "spread": 60.0, "vmin": 0.6, "vmax": 1.4, "life": 0.6, "gravity": 2.0, "size": Vector3(0.04, 0.04, 0.04), "unshaded": true}))
 
 
+## Les murs de la maison.
+func walls() -> Walls:
+	return _walls
+
+
+## Le point est-il sur ton terrain, à au moins `margin` des clôtures ?
+func plot_contains(p: Vector2, margin: float) -> bool:
+	return p.x >= -PLOT_X + margin and p.x <= PLOT_X - margin and p.y >= PLOT_BACK + margin and p.y <= FENCE_Z - margin
+
+
+## Un arbre ou un caillou touche-t-il le segment a-b ?
+func blocked_by_obstacle(a: Vector2, b: Vector2, margin: float) -> bool:
+	for o in _obstacles:
+		if Walls.seg_dist(Vector2(o.x, o.y), a, b) < o.z + margin:
+			return true
+	return false
+
+
+func tall_grass_near(p: Vector2, radius: float) -> bool:
+	for g in get_tree().get_nodes_in_group("tall_grass"):
+		var gn := g as Node3D
+		if gn != null and Vector2(gn.global_position.x - p.x, gn.global_position.z - p.y).length() < radius:
+			return true
+	return false
+
+
 func walkable(pos: Vector3) -> Vector3:
 	var flat := Vector2(pos.x, pos.z)
 	for o in _obstacles:
@@ -287,6 +317,8 @@ func walkable(pos: Vector3) -> Vector3:
 		var min_dist := o.z + PLAYER_RADIUS
 		if away.length() < min_dist and away.length() > 0.0001:
 			flat = center + away.normalized() * min_dist
+	if _walls != null:
+		flat = _walls.push_out(flat)
 	var x := clampf(flat.x, -BOUND_X, BOUND_X)
 	var z := flat.y
 	if absf(x) > PLOT_X + 0.3:

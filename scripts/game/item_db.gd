@@ -4,9 +4,9 @@ extends RefCounted
 ## ce sur quoi ils servent (`target` = groupe du décor : tree, rock, tall_grass, ground).
 
 ## Les outils du départ (voir GameInfo.START_TOOLS), dans l'ordre d'affichage.
-const TOOL_IDS := ["axe", "scythe", "pickaxe", "shovel"]
+const TOOL_IDS := ["axe", "scythe", "pickaxe", "shovel", "hammer"]
 ## Tout ce qu'on peut tenir en main : les outils et les graines de gazon.
-const EQUIPPABLE := ["axe", "scythe", "pickaxe", "shovel", "grass_seed"]
+const EQUIPPABLE := ["axe", "scythe", "pickaxe", "shovel", "hammer", "grass_seed"]
 const START_SEEDS := 120
 
 const ITEMS := {
@@ -37,6 +37,12 @@ const ITEMS := {
 		"desc": "Pour creuser la terre.",
 		"icon": "shovel",
 		"target": "ground",
+	},
+	"hammer": {
+		"name": "Marteau",
+		"the": "le marteau",
+		"desc": "Pour construire ta maison mur par mur. Frappe devant toi pour poser un mur (2 bois), frappe un mur pour le retirer.",
+		"icon": "hammer",
 	},
 	"grass_seed": {
 		"name": "Graines de gazon",

@@ -42,6 +42,10 @@ func get_slot(slot: int) -> Dictionary:
 	for cell in cfg.get_value("progress", "dug", []):
 		if cell is Vector2i:
 			dug.append(cell)
+	var walls: Array = []
+	for edge in cfg.get_value("progress", "walls", []):
+		if edge is Vector3i:
+			walls.append(edge)
 	var lawn: Array = []
 	for cell in cfg.get_value("progress", "lawn", []):
 		if cell is Vector2i:
@@ -56,6 +60,7 @@ func get_slot(slot: int) -> Dictionary:
 		"equipped": equipped,
 		"dug": dug,
 		"lawn": lawn,
+		"walls": walls,
 		"appearance": CharacterOptions.sanitize(app),
 	}
 
@@ -74,6 +79,7 @@ func save_slot(slot: int, data: Dictionary) -> bool:
 	cfg.set_value("progress", "equipped", str(data.get("equipped", "")))
 	cfg.set_value("progress", "dug", data.get("dug", []))
 	cfg.set_value("progress", "lawn", data.get("lawn", []))
+	cfg.set_value("progress", "walls", data.get("walls", []))
 	var app := CharacterOptions.sanitize(data.get("appearance", {}))
 	for key in CharacterOptions.KEYS:
 		cfg.set_value("appearance", key, app[key])

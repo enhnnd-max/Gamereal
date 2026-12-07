@@ -27,7 +27,7 @@ func _build(parent: Control) -> void:
 
 	credits_list = UIFactory.add_section(col, "", 380)
 	var credit := UIFactory.make_label(
-		"Modèle 3D du personnage : « Animal Crossing Character » par fdgthctyc (CC BY 4.0) — sketchfab.com/3d-models/animal-crossing-character-1f7ef922a93b42259261fb753e922715",
+		"Modèle 3D du personnage : modèle humanoïde stylisé riggé créé pour Gamereal.",
 		30, UIFactory.TEXT)
 	credit.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
 	credit.size_flags_horizontal = Control.SIZE_EXPAND_FILL

@@ -222,7 +222,7 @@ func _make_slot(id: String, count: int) -> Button:
 	b.add_child(icon)
 	icon.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 22)
 
-	if not ItemDB.is_tool(id) and count > 1:
+	if not ItemDB.is_tool_id(id) and count > 1:
 		var count_label := UIFactory.make_label(str(count), 26, UIFactory.TEXT, "display")
 		count_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		count_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -316,7 +316,7 @@ func _rebuild_detail(animate: bool) -> void:
 		return
 
 	var info := ItemDB.info(_selected)
-	var is_tool := ItemDB.is_tool(_selected)
+	var is_tool := ItemDB.is_tool_id(_selected)
 	var equipped := _selected == _equipped
 
 	var top := HBoxContainer.new()
@@ -405,7 +405,7 @@ func _on_action_pressed() -> void:
 
 
 func _toggle_equip() -> void:
-	if not ItemDB.is_tool(_selected):
+	if not ItemDB.is_tool_id(_selected):
 		return
 	var equipping := _selected != _equipped
 	_equipped = _selected if equipping else ""

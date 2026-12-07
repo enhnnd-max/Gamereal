@@ -34,7 +34,7 @@ func get_slot(slot: int) -> Dictionary:
 	for tool_id in ItemDB.TOOL_IDS:
 		items[tool_id] = maxi(1, int(items.get(tool_id, 0)))
 	var equipped := str(cfg.get_value("progress", "equipped", ""))
-	if not ItemDB.is_tool(equipped):
+	if not ItemDB.is_tool_id(equipped):
 		equipped = ""
 	return {
 		"name": str(cfg.get_value("player", "name", "")),

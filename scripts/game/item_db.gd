@@ -50,7 +50,7 @@ static func info(id: String) -> Dictionary:
 	return {"name": "Objet", "the": "l'objet", "desc": "Un objet ramassé sur ton terrain.", "icon": "object"}
 
 
-static func is_tool(id: String) -> bool:
+static func is_tool_id(id: String) -> bool:
 	return TOOL_IDS.has(id)
 
 
@@ -71,7 +71,7 @@ static func sorted_ids(items: Dictionary) -> Array:
 			tools.append(tool_id)
 	for raw in items.keys():
 		var id := str(raw)
-		if int(items[raw]) <= 0 or is_tool(id):
+		if int(items[raw]) <= 0 or is_tool_id(id):
 			continue
 		others.append(id)
 	others.sort()

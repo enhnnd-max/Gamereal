@@ -248,9 +248,10 @@ static func attach_press_anim(b: BaseButton) -> void:
 
 
 static func _scale_to(c: Control, target: Vector2, duration: float) -> void:
-	var old = c.get_meta("press_tween", null)
-	if old is Tween and old.is_valid():
-		old.kill()
+	if c.has_meta("press_tween"):
+		var old = c.get_meta("press_tween")
+		if old is Tween and old.is_valid():
+			old.kill()
 	var tw := c.create_tween()
 	tw.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	tw.tween_property(c, "scale", target, duration)

@@ -60,7 +60,7 @@ func _ready() -> void:
 		data = SaveManager.get_slot(SaveManager.playing_slot)
 	var app: Dictionary = data.get("appearance", CharacterOptions.default_appearance())
 	_equipped = str(data.get("equipped", ""))
-	if not ItemDB.is_tool(_equipped):
+	if not ItemDB.is_tool_id(_equipped):
 		_equipped = ""
 	_build_world()
 	_build_player(app)

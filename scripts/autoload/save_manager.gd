@@ -36,6 +36,10 @@ func get_slot(slot: int) -> Dictionary:
 	var equipped := str(cfg.get_value("progress", "equipped", ""))
 	if not ItemDB.is_tool_id(equipped):
 		equipped = ""
+	var dug: Array = []
+	for cell in cfg.get_value("progress", "dug", []):
+		if cell is Vector2i:
+			dug.append(cell)
 	return {
 		"name": str(cfg.get_value("player", "name", "")),
 		"birth_month": int(cfg.get_value("player", "birth_month", 1)),
@@ -44,6 +48,7 @@ func get_slot(slot: int) -> Dictionary:
 		"shells": shells,
 		"items": items,
 		"equipped": equipped,
+		"dug": dug,
 		"appearance": CharacterOptions.sanitize(app),
 	}
 
@@ -60,6 +65,7 @@ func save_slot(slot: int, data: Dictionary) -> bool:
 	cfg.set_value("progress", "shells", shells)
 	cfg.set_value("progress", "items", items)
 	cfg.set_value("progress", "equipped", str(data.get("equipped", "")))
+	cfg.set_value("progress", "dug", data.get("dug", []))
 	var app := CharacterOptions.sanitize(data.get("appearance", {}))
 	for key in CharacterOptions.KEYS:
 		cfg.set_value("appearance", key, app[key])

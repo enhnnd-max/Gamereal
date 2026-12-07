@@ -63,6 +63,7 @@ func _ready() -> void:
 	if not ItemDB.is_tool_id(_equipped):
 		_equipped = ""
 	_build_world()
+	_island.restore_dug(data.get("dug", []))
 	_build_player(app)
 	_build_ui(str(data.get("name", "")))
 	var audio := get_node_or_null("/root/AudioManager")
@@ -369,10 +370,27 @@ func _on_swing_hit() -> void:
 			HitEffects.hit(self, _swing_target, _player.position)
 			_shake = maxf(_shake, HitEffects.shake_for(kind))
 	elif _equipped == "shovel":
-		HitEffects.dig(self, _player.position + forward * 0.9)
-		_shake = maxf(_shake, 0.035)
-		if audio != null:
-			audio.play_hit("dig")
+		var dig: Dictionary = _island.dig_at(_player.position + forward * 0.9)
+		var status := str(dig["status"])
+		var spot: Vector3 = dig["pos"]
+		if status == "ok":
+			HitEffects.dig(self, spot)
+			_shake = maxf(_shake, 0.035)
+			_save_dug()
+			if audio != null:
+				audio.play_hit("dig")
+		else:
+			HitEffects.air(self, spot)
+			if status == "already":
+				_show_toast("Cette terre est déjà retournée")
+			elif status == "grass":
+				_show_toast("Fauche d'abord les hautes herbes")
+			elif status == "blocked":
+				_show_toast("Il y a quelque chose sur le passage")
+			else:
+				_show_toast("Creuse plutôt sur ton terrain")
+			if audio != null:
+				audio.play_hit("miss")
 	elif is_instance_valid(_swing_wrong):
 		var needed := ItemDB.tool_for_target(str(_swing_wrong.get_meta("kind", "")))
 		HitEffects.wrong(self, _swing_wrong, _player.position)
@@ -385,6 +403,14 @@ func _on_swing_hit() -> void:
 		HitEffects.air(self, _player.position + forward * 0.9)
 		if audio != null:
 			audio.play_hit("miss")
+
+
+func _save_dug() -> void:
+	if SaveManager.playing_slot < 0:
+		return
+	var data: Dictionary = SaveManager.get_slot(SaveManager.playing_slot)
+	data["dug"] = _island.get_dug()
+	SaveManager.save_slot(SaveManager.playing_slot, data)
 
 
 ## Dernier coup : l'élément tombe, disparaît du terrain et donne des ressources.

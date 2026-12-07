@@ -57,30 +57,10 @@ static func hit(world: Node3D, target: Node3D, from: Vector3) -> void:
 			pop_text(world, Vector3(contact.x, 1.3, contact.z), "Fshh !", UIFactory.GREEN)
 
 
-## Un coup de pelle : poussière de terre et petit tas qui apparaît puis s'efface.
+## Un coup de pelle : la terre vole (la case labourée est ajoutée par le terrain).
 static func dig(world: Node3D, pos: Vector3) -> void:
 	pos.y = 0.05
 	burst(world, pos, {"color": DIRT, "dark": DIRT_DARK, "amount": 16, "dir": Vector3.UP, "spread": 40.0, "vmin": 2.2, "vmax": 4.0, "life": 0.75, "gravity": 12.0, "size": Vector3(0.09, 0.09, 0.09)})
-	var mound := MeshInstance3D.new()
-	var mesh := SphereMesh.new()
-	mesh.radius = 0.34
-	mesh.height = 0.68
-	mesh.radial_segments = 12
-	mesh.rings = 6
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = DIRT
-	mat.roughness = 1.0
-	mesh.material = mat
-	mound.mesh = mesh
-	mound.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	mound.position = Vector3(pos.x, 0.0, pos.z)
-	mound.scale = Vector3.ZERO
-	world.add_child(mound)
-	var tw := mound.create_tween()
-	tw.tween_property(mound, "scale", Vector3(1.0, 0.35, 1.0), 0.18).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	tw.tween_interval(1.0)
-	tw.tween_property(mound, "scale", Vector3.ZERO, 0.25).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	tw.tween_callback(mound.queue_free)
 	pop_text(world, Vector3(pos.x, 1.0, pos.z), "Pof !", UIFactory.TEXT)
 
 

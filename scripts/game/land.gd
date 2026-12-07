@@ -74,6 +74,11 @@ var _prop_shader: Shader
 var _collectibles: Array[Node3D] = []
 ## Obstacles ronds : (x, z, rayon).
 var _obstacles: Array[Vector3] = []
+var _dug: Dictionary = {} # Vector2i (case) -> Node3D (la terre retournée)
+var _dug_mesh: BoxMesh
+var _ridge_mesh: BoxMesh
+var _dug_mat: StandardMaterial3D
+var _ridge_mat: StandardMaterial3D
 var _rng := RandomNumberGenerator.new()
 var _bark: ShaderMaterial
 var _canopy_hi: ArrayMesh
@@ -121,6 +126,79 @@ func remove_decor(node: Node3D) -> void:
 	node.remove_from_group("tree")
 	node.remove_from_group("rock")
 	node.remove_from_group("tall_grass")
+
+
+## Creuse la case du terrain qui contient `pos`. Renvoie {"status": "ok"|"already"|"blocked"|"grass"|"outside", "pos": centre de la case}.
+func dig_at(pos: Vector3) -> Dictionary:
+	var cell := Vector2i(int(floor(pos.x)), int(floor(pos.z)))
+	var center := Vector3(float(cell.x) + 0.5, 0.0, float(cell.y) + 0.5)
+	var result := {"status": "ok", "pos": center}
+	if center.x < -PLOT_X + 0.6 or center.x > PLOT_X - 0.6 or center.z < PLOT_BACK + 0.6 or center.z > FENCE_Z - 0.6:
+		result["status"] = "outside"
+		return result
+	if _dug.has(cell):
+		result["status"] = "already"
+		return result
+	for o in _obstacles:
+		if Vector2(o.x - center.x, o.y - center.z).length() < o.z + 0.45:
+			result["status"] = "blocked"
+			return result
+	for g in get_tree().get_nodes_in_group("tall_grass"):
+		var gn := g as Node3D
+		if gn != null and absf(gn.global_position.x - center.x) < 0.7 and absf(gn.global_position.z - center.z) < 0.7:
+			result["status"] = "grass"
+			return result
+	_add_dug_patch(cell, true)
+	return result
+
+
+## Les cases déjà creusées (à sauvegarder).
+func get_dug() -> Array:
+	return _dug.keys()
+
+
+## Remet les cases creusées d'une partie sauvegardée, sans animation.
+func restore_dug(cells: Array) -> void:
+	for c in cells:
+		if c is Vector2i and not _dug.has(c):
+			_add_dug_patch(c, false)
+
+
+func _add_dug_patch(cell: Vector2i, animate: bool) -> void:
+	if _dug_mesh == null:
+		_dug_mesh = BoxMesh.new()
+		_dug_mesh.size = Vector3(0.96, 0.05, 0.96)
+		_ridge_mesh = BoxMesh.new()
+		_ridge_mesh.size = Vector3(0.86, 0.06, 0.13)
+		_dug_mat = StandardMaterial3D.new()
+		_dug_mat.albedo_color = Color("#7A5535")
+		_dug_mat.roughness = 1.0
+		_ridge_mat = StandardMaterial3D.new()
+		_ridge_mat.albedo_color = Color("#5A3E27")
+		_ridge_mat.roughness = 1.0
+	var patch := Node3D.new()
+	var center := Vector3(float(cell.x) + 0.5, 0.0, float(cell.y) + 0.5)
+	center.y = walkable(center).y
+	patch.position = center
+	var base := MeshInstance3D.new()
+	base.mesh = _dug_mesh
+	base.material_override = _dug_mat
+	base.position.y = 0.02
+	base.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	patch.add_child(base)
+	for i in 3: # les sillons de la terre retournée
+		var ridge := MeshInstance3D.new()
+		ridge.mesh = _ridge_mesh
+		ridge.material_override = _ridge_mat
+		ridge.position = Vector3(0.0, 0.05, (float(i) - 1.0) * 0.3)
+		ridge.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		patch.add_child(ridge)
+	add_child(patch)
+	_dug[cell] = patch
+	if animate:
+		patch.scale = Vector3(0.2, 0.2, 0.2)
+		var tw := patch.create_tween()
+		tw.tween_property(patch, "scale", Vector3.ONE, 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 
 func walkable(pos: Vector3) -> Vector3:

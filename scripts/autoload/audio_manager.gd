@@ -4,7 +4,7 @@ extends Node
 
 var _click: AudioStreamWAV
 var _chime: AudioStreamWAV
-var _pocket: AudioStreamWAV
+var _pocket: AudioStreamOggVorbis
 var _equip: AudioStreamWAV
 var _hits: Dictionary = {}
 var _players: Dictionary = {}
@@ -14,7 +14,7 @@ var _ambient_players: Dictionary = {}
 func _ready() -> void:
 	_click = _make_tone(660.0, 0.09, 0.45, 38.0)
 	_chime = _make_tone(880.0, 0.40, 0.45, 8.0)
-	_pocket = load("res://assets/audio/pocket.wav") as AudioStreamWAV
+	_pocket = load("res://assets/audio/pocket.ogg") as AudioStreamOggVorbis
 	_equip = _make_tone(784.0, 0.16, 0.4, 16.0)
 	_hits = {
 		"wood": _make_hit(150.0, 0.16, 0.7, 20.0, 0.35),
@@ -27,12 +27,12 @@ func _ready() -> void:
 
 
 func start_island_ambience() -> void:
-	_start_loop("sea", "res://assets/audio/sea.wav", -30.0)
+	_start_loop("sea", "res://assets/audio/sea.ogg", -30.0)
 
 
 ## Ambiance du terrain : un vent léger dans les arbres.
 func start_land_ambience() -> void:
-	_start_loop("wind", "res://assets/audio/wind.wav", -30.0)
+	_start_loop("wind", "res://assets/audio/wind.ogg", -30.0)
 
 
 func stop_island_ambience() -> void:
@@ -100,12 +100,11 @@ func _start_loop(kind: String, path: String, volume_db: float) -> void:
 		player.bus = "Music"
 		add_child(player)
 		_ambient_players[kind] = player
-	var stream := load(path) as AudioStreamWAV
+	var stream := load(path) as AudioStreamOggVorbis
 	if stream == null:
 		return
-	stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
-	stream.loop_begin = 0
-	stream.loop_end = stream.get_length() * stream.mix_rate
+	stream.loop = true
+	stream.loop_offset = 0.0
 	player.stream = stream
 	player.volume_db = volume_db
 	if not player.playing:

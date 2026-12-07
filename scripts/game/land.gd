@@ -130,6 +130,8 @@ func spawn_position() -> Vector3:
 
 ## Centre de la courbure : la profondeur regardée par la caméra.
 func set_focus(z: float) -> void:
+	if is_zero_approx(CURVE):
+		return # Sans courbure, ce paramètre shader n’a aucun effet.
 	for m in _materials:
 		m.set_shader_parameter("focus_z", z)
 

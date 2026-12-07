@@ -8,15 +8,15 @@ extends Node
 const SIZE := 192
 ## Cadrage par clé : [hauteur de la caméra, distance]
 const FRAMES := {
-	"hair_style": [0.98, 1.25],
-	"eye_style": [0.945, 0.75],
-	"eye_size": [0.945, 0.75],
-	"brow_style": [1.0, 0.8],
-	"mouth_style": [0.9, 0.55],
-	"nose_style": [0.92, 0.5],
-	"cheek_style": [0.9, 0.9],
-	"glasses_style": [0.95, 0.85],
-	"top_style": [0.55, 2.4],
+	"hair_style": [1.12, 1.55],
+	"eye_style": [1.07, 0.85],
+	"eye_size": [1.07, 0.85],
+	"brow_style": [1.09, 0.9],
+	"mouth_style": [1.0, 0.7],
+	"nose_style": [1.03, 0.65],
+	"cheek_style": [1.03, 1.0],
+	"glasses_style": [1.07, 1.0],
+	"top_style": [0.72, 2.4],
 }
 
 var _vp: SubViewport
@@ -83,7 +83,7 @@ func _run() -> void:
 		var app: Dictionary = job["app"]
 		app[job["key"]] = job["index"]
 		_model.apply(app)
-		var frame: Array = FRAMES.get(job["key"], [0.9, 1.2])
+		var frame: Array = FRAMES.get(job["key"], [1.0, 1.5])
 		_cam.position = Vector3(0.0, float(frame[0]), float(frame[1]))
 		_vp.render_target_update_mode = SubViewport.UPDATE_ONCE
 		await RenderingServer.frame_post_draw

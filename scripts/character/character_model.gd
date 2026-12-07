@@ -4,33 +4,44 @@ signal pickup_finished(item_id: String)
 ## Un coup d'outil : `swing_hit` au moment de l'impact, `swing_finished` quand le bras est revenu.
 signal swing_hit
 signal swing_finished
-## Personnage : le corps vient du GLB riggé (maillage skinné),
-## chaussures, mains, tête, oreilles, nez), tout le reste est construit en code
-## (yeux, joues, bouche, cheveux, jupe) et les couleurs sont appliquées par matériaux.
-## Il regarde vers +Z, les pieds sont à y = 0 (taille ≈ 1,2). Animations : respiration,
-## clignement des yeux, petit rebond (bounce()).
+## Personnage : un seul maillage skinné (assets/models/player_rigged.glb, fabriqué par
+## tools/build_player_glb.py) découpé en surfaces Skin / Top / SleeveShort / SleeveLong /
+## Pants / Shoes, que l'on colore par matériaux. Le squelette a des os SANS rotation de repos :
+## tourner un os autour de X / Y / Z fait tourner autour de l'axe X / Y / Z du personnage.
+## Visage (yeux, sourcils, nez, bouche, joues, lunettes) et cheveux sont construits en code
+## et accrochés à l'os de la tête, donc ils suivent la tête quand le buste tourne.
+## Il regarde vers +Z, les pieds sont à y = 0, taille 1,2 m. Animations : respiration,
+## clignement des yeux, marche / course, ramassage, coups d'outil, petit rebond (bounce()).
 
 const FULL_SPEED := 3.4 # vitesse (m/s) quand walk_amount vaut 1
-const ANKLE_Y := 0.08
 const BASE_SCENE := "res://assets/models/player_rigged.glb"
-const SKIRT_SEGMENTS := 40
-const SKIRT_RINGS := 11
-const SKIRT_COLLISION_RADIUS := 0.115
+## Ordre des surfaces dans le GLB (repli si les noms de matériaux ne sont pas conservés à l'import).
+const SURFACE_ORDER := ["Skin", "Top", "SleeveShort", "SleeveLong", "Pants", "Shoes"]
+const BONE_NAMES := ["Hips", "Spine", "Spine1", "Spine2", "Neck", "Head",
+	"LeftArm", "LeftForeArm", "LeftHand", "RightArm", "RightForeArm", "RightHand",
+	"LeftUpLeg", "LeftLeg", "LeftFoot", "RightUpLeg", "RightLeg", "RightFoot"]
 
-## Centre de la tête dans le GLB (coordonnées du modèle).
-const HEAD_CENTER := Vector3(0.0, 0.895, 0.0)
-## Pivot de la respiration (bas de la chemise).
-const UPPER_PIVOT := Vector3(0.0, 0.33, 0.0)
-## Centre du nez dans le GLB (pivot pour le redimensionner).
-const NOSE_CENTER := Vector3(0.0, 0.895, 0.082)
-## Hauteur (y) des yeux par rapport au centre de la tête.
-## Articulations (coordonnées du modèle) : hanches et épaules, pour animer jambes et bras.
-const HIP_L := Vector3(-0.065, 0.49, 0.0)
-const HIP_R := Vector3(0.065, 0.49, 0.0)
-const SHOULDER_L := Vector3(-0.09, 0.72, 0.0)
-const SHOULDER_R := Vector3(0.09, 0.72, 0.0)
-const EYE_Y := -0.02
-const EYE_X := 0.042
+## Bras baissés depuis la pose en T (rad). 1,30 rad = bras à ~15° du corps.
+const ARM_DOWN := 1.30
+## Centre de la tête (le crâne va de y = 0,93 à 1,20).
+const HEAD_CENTER := Vector3(0.0, 1.065, 0.0)
+## Yeux : hauteur et demi-écartement. Les autres éléments du visage sont placés relativement.
+const EYE_Y := 1.07
+const EYE_X := 0.05
+const MOUTH_Y := 1.0
+const NOSE_Y := 1.03
+const CHEEK_Y := 1.02
+const CHEEK_X := 0.07
+## Les formes d'yeux / sourcils / bouche sont dessinées en « unités de conception » ; ces
+## facteurs les ramènent à la taille de la tête.
+const EYE_UNIT := 0.5
+const BROW_UNIT := 0.6
+const MOUTH_UNIT := 0.6
+const FACE_UNIT := 0.5
+## Rayon de courbure horizontale du visage et profondeur (z) du visage au centre selon la hauteur.
+const FACE_R := 0.095
+const FACE_YS := [0.94, 0.96, 0.98, 1.0, 1.02, 1.04, 1.06, 1.08, 1.10, 1.12, 1.14, 1.16, 1.18]
+const FACE_ZS := [0.060, 0.079, 0.088, 0.095, 0.098, 0.099, 0.100, 0.098, 0.100, 0.099, 0.094, 0.085, 0.062]
 const EYE_SCALES := [0.85, 1.0, 1.2]
 const PANTS := Color("#6F5B4B")
 const SHOES := Color("#8B6B52")
@@ -50,11 +61,11 @@ const SWINGS := {
 	"scythe": {"wind_x": -1.3, "hit_x": -1.3, "wind_z": 1.1, "hit_z": -0.6, "lean_wind": 0.0, "lean_hit": 0.12, "twist_wind": 0.5, "twist_hit": -0.5, "tilt_wind": -60.0, "tilt_hit": -60.0, "crouch_wind": 0.0, "crouch_hit": 0.1, "wind_t": 0.22, "hit_t": 0.12},
 }
 
+
 var _skin_mat: StandardMaterial3D
 var _hair_mat: StandardMaterial3D
 var _eye_mat: StandardMaterial3D
 var _top_mat: StandardMaterial3D
-var _skirt_mat: StandardMaterial3D
 var _pants_mat: StandardMaterial3D
 var _shoe_mat: StandardMaterial3D
 var _dark_mat: StandardMaterial3D
@@ -73,11 +84,12 @@ var _body_root: Node3D
 var _rig_instance: Node3D
 var _skeleton: Skeleton3D
 var _bone_ids: Dictionary = {}
-var _head_bone_id := -1
-var _head_rest_position := Vector3.ZERO
-var _shirt_overlay: MeshInstance3D
-var _upper: Node3D
-var _head: Node3D
+var _bone_rest_pos: Dictionary = {}
+var _lateral := {"Left": 1.0, "Right": -1.0} # côté (signe de x) de chaque bras dans le repère du personnage
+var _sleeve_long_surfaces: Array = []         # [MeshInstance3D, indice de surface]
+var _head_offset := Vector3.ZERO
+var _upper: Node3D     # pilote : torsion du buste (rotation.y)
+var _head: Node3D      # accroché à l'os de la tête ; origine = centre du crâne
 var _hair_root: Node3D
 var _eyes_root: Node3D
 var _brows_root: Node3D
@@ -86,19 +98,18 @@ var _cheeks_root: Node3D
 var _glasses_root: Node3D
 var _nose_pivot: Node3D
 var _eye_scale := 1.0
-var _skirt: MeshInstance3D
-var _wearing_dress := false
-var _sleeve_meshes: Array[MeshInstance3D] = []
-var _leg_meshes: Array[MeshInstance3D] = []
+# Pilotes d'animation (jamais dans l'arbre de rendu) : leurs rotations sont recopiées sur les os.
 var _leg_l: Node3D
 var _leg_r: Node3D
 var _foot_l: Node3D
 var _foot_r: Node3D
 var _arm_l: Node3D
 var _arm_r: Node3D
+var _grip_r: Node3D    # paume de la main droite : repère du personnage (Y haut, Z devant) quand le bras pend
 var _eye_nodes: Array[Node3D] = []
 
 var _time := 0.0
+var _breath := 0.0
 var _blink_in := 2.5
 var _blink_t := -1.0
 var _bounce_tween: Tween
@@ -138,7 +149,6 @@ func apply(app: Dictionary) -> void:
 	_brow_mat.albedo_color = hair.darkened(0.25)
 	_eye_mat.albedo_color = CharacterOptions.colors_for("eye_color")[a["eye_color"]]
 	_top_mat.albedo_color = CharacterOptions.colors_for("top_color")[a["top_color"]]
-	_skirt_mat.albedo_color = _top_mat.albedo_color
 	_frame_mat.albedo_color = glasses
 	_lens_tint_mat.albedo_color = Color(glasses.r, glasses.g, glasses.b, 0.55)
 	_eye_scale = float(EYE_SCALES[int(a["eye_size"])])
@@ -150,8 +160,6 @@ func apply(app: Dictionary) -> void:
 	_build_glasses(int(a["glasses_style"]))
 	_apply_nose(int(a["nose_style"]))
 	_apply_top(int(a["top_style"]))
-	if _wearing_dress and is_inside_tree():
-		_update_skirt_collision()
 
 
 ## Petit saut joyeux.
@@ -204,7 +212,7 @@ func set_tool(tool_id: String, animate: bool = true) -> void:
 	_tool_pivot.position = TOOL_GRIP
 	_tool_pivot.rotation_degrees.x = TOOL_REST_TILT
 	_tool_pivot.add_child(ToolModels.build(tool_id))
-	_arm_r.add_child(_tool_pivot)
+	_grip_r.add_child(_tool_pivot)
 	if animate and is_inside_tree():
 		_tool_pivot.scale = Vector3.ZERO
 		_tool_tween = _tool_pivot.create_tween()
@@ -237,7 +245,7 @@ func _finish_swing() -> void:
 
 func _attach_pickup_item(item: Node3D) -> void:
 	if is_instance_valid(item):
-		item.reparent(_arm_r, true)
+		item.reparent(_grip_r, true)
 		var catch_tween := create_tween()
 		catch_tween.tween_property(item, "position", Vector3(0.0, -0.02, 0.035), 0.12).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 
@@ -250,27 +258,30 @@ func _finish_pickup(item: Node3D, item_id: String) -> void:
 	pickup_finished.emit(item_id)
 
 
+
+
 func _ready() -> void:
-	# Construire directement la jupe déformée une fois les transforms mondiales valides.
-	if _wearing_dress:
-		_update_skirt_collision()
+	# Pose de repos immédiate (bras baissés) : indispensable quand _process est coupé (vignettes).
+	_animate_limbs(0.0)
+	_update_head_attachment(0.0)
 
 
 func _process(delta: float) -> void:
 	_time += delta
-	var breath := sin(_time * 2.2)
-	_upper.scale = Vector3(1.0 + 0.006 * breath, 1.0 + 0.014 * breath, 1.0)
+	_breath = sin(_time * 2.2)
 	_update_blink(delta)
 	_animate_limbs(delta)
 	var run := smoothstep(0.5, 0.9, walk_amount)
 	var move := smoothstep(0.0, 0.3, walk_amount)
-	var head_bob := 0.006 * breath + sin(_walk_t * 2.0 - 1.2) * lerpf(0.008, 0.018, run) * move
+	var head_bob := 0.006 * _breath + sin(_walk_t * 2.0 - 1.2) * lerpf(0.008, 0.018, run) * move
 	_update_head_attachment(head_bob)
 
 
 ## Marche et course dans le style Animal Crossing. La cadence suit la vitesse réelle pour que
 ## les pieds ne glissent pas. Joystick peu poussé : marche ; à fond : petite course bondissante.
 ## (rotation.x négative = membre qui part vers l'avant, le modèle regarde vers +Z)
+## Les nœuds _leg_*, _foot_*, _arm_*, _upper ne servent qu'à stocker les angles : _apply_rig_pose()
+## les recopie sur les os.
 func _animate_limbs(delta: float) -> void:
 	var w := walk_amount
 	var move := smoothstep(0.0, 0.3, w) # 0 = au repos, 1 = en mouvement
@@ -291,8 +302,8 @@ func _animate_limbs(delta: float) -> void:
 	var angle_r := sn * leg_swing
 	_leg_l.rotation.x = angle_l
 	_leg_r.rotation.x = angle_r
-	_leg_l.position.y = HIP_L.y + maxf(0.0, cs) * lift
-	_leg_r.position.y = HIP_R.y + maxf(0.0, -cs) * lift
+	_leg_l.position.y = maxf(0.0, cs) * lift
+	_leg_r.position.y = maxf(0.0, -cs) * lift
 	# Pieds : à plat à l'appui, pointe vers le bas quand ils quittent le sol.
 	_foot_l.rotation.x = -angle_l * 0.7 + maxf(0.0, cs) * 0.5 * run * move
 	_foot_r.rotation.x = -angle_r * 0.7 + maxf(0.0, -cs) * 0.5 * run * move
@@ -359,7 +370,7 @@ func _animate_limbs(delta: float) -> void:
 
 	# Corps : en marchant il descend quand les jambes s'écartent (pieds au sol) ;
 	# en courant il décolle à chaque foulée et s'écrase un peu à la réception.
-	var walk_y := -HIP_L.y * (1.0 - cos(angle_l))
+	var walk_y := -0.59 * (1.0 - cos(angle_l))
 	var run_y := absf(sn) * 0.085 - 0.025
 	if _bounce_tween == null or not _bounce_tween.is_running(): # laisse jouer bounce()
 		_body_root.position.y = lerpf(walk_y, run_y, run) * move - 0.075 * crouch
@@ -368,77 +379,54 @@ func _animate_limbs(delta: float) -> void:
 	_body_root.rotation.x = lerpf(0.04, 0.17, run) * move + 0.12 * crouch + lean # légère inclinaison pendant la saisie et les coups
 	_body_root.rotation.z = sn * lerpf(0.055, 0.035, run) * move # dandinement
 	_upper.rotation.y = -sn * lerpf(0.10, 0.18, run) * move + twist
-	# La tête compense le buste et rebondit avec un léger retard.
+	# La tête compense le buste (elle est déjà portée par l'os de la tête).
 	_head.rotation.x = -0.08 * run * move
 	_head.rotation.z = -sn * 0.035 * move
-	_head.position.y += sin(_walk_t * 2.0 - 1.2) * lerpf(0.008, 0.018, run) * move
 	_apply_rig_pose()
-	if _wearing_dress:
-		_update_skirt_collision()
 
 
-## Capsule de collision échantillonnée le long de chaque jambe ; les sommets de la jupe
-## sont repoussés hors de ces capsules au lieu de réduire l'amplitude de la foulée.
-func _update_skirt_collision() -> void:
-	var leg_centers: Array[Vector3] = []
-	for leg in [_leg_l, _leg_r]:
-		for sample in range(7):
-			var along_leg := lerpf(-0.025, -0.39, float(sample) / 6.0)
-			leg_centers.append(_skirt.to_local(leg.to_global(Vector3(0.0, along_leg, 0.0))))
-	# Les chaussures sont séparées des pivots de jambe : inclure leurs chevilles
-	# évite que l'ourlet les traverse quand le pied est levé en fin de foulée.
-	for foot in [_foot_l, _foot_r]:
-		leg_centers.append(_skirt.to_local(foot.to_global(Vector3(0.0, 0.0, 0.02))))
-	_skirt.mesh = _build_skirt_mesh(leg_centers)
+## Recopie les angles des pilotes sur les os. Les os n'ont aucune rotation de repos : un
+## Quaternion(axe, angle) tourne donc exactement autour de l'axe du personnage.
+func _apply_rig_pose() -> void:
+	if _skeleton == null:
+		return
+	for side in ["Left", "Right"]:
+		var arm: Node3D = _arm_l if side == "Left" else _arm_r
+		var lat: float = _lateral[side]
+		# Pose en T -> bras baissés (rotation autour de Z), puis balancement avant/arrière (autour de X).
+		# arm.rotation.z > 0 écarte le bras droit du corps ; < 0 écarte le bras gauche.
+		# `out` = écart vers l'extérieur (négatif = bras ramené vers le corps, limité pour ne pas traverser le buste).
+		var out := maxf(-lat * arm.rotation.z, -0.6)
+		var phi := -lat * (ARM_DOWN - out)
+		_set_pose(side + "Arm", Quaternion(Vector3.RIGHT, arm.rotation.x) * Quaternion(Vector3.BACK, phi))
+		# Le coude se plie vers l'avant quand le bras monte ; l'axe de pliage reste l'axe X du personnage.
+		var bend := minf(0.0, arm.rotation.x * 0.22)
+		_set_pose(side + "ForeArm", Quaternion(Vector3.BACK, -phi) * Quaternion(Vector3.RIGHT, bend) * Quaternion(Vector3.BACK, phi))
+	var legs := [["Left", _leg_l, _foot_l], ["Right", _leg_r, _foot_r]]
+	for entry in legs:
+		var side: String = entry[0]
+		var leg: Node3D = entry[1]
+		var foot: Node3D = entry[2]
+		_set_pose(side + "UpLeg", Quaternion(Vector3.RIGHT, leg.rotation.x))
+		var up_id := int(_bone_ids.get(side + "UpLeg", -1))
+		if up_id >= 0:
+			_skeleton.set_bone_pose_position(up_id, Vector3(_bone_rest_pos[side + "UpLeg"]) + Vector3(0.0, leg.position.y, 0.0))
+		_set_pose(side + "Leg", Quaternion(Vector3.RIGHT, maxf(0.0, foot.rotation.x)))
+		_set_pose(side + "Foot", Quaternion(Vector3.RIGHT, foot.rotation.x * 0.35))
+	_set_pose("Spine1", Quaternion(Vector3.RIGHT, _body_root.rotation.x * 0.25))
+	_set_pose("Spine2", Quaternion(Vector3.UP, _upper.rotation.y) * Quaternion(Vector3.RIGHT, _breath * 0.012))
+	_skeleton.force_update_all_bone_transforms()
 
 
-func _build_skirt_mesh(leg_centers: Array[Vector3]) -> ArrayMesh:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for ring in range(SKIRT_RINGS - 1):
-		var t0 := float(ring) / float(SKIRT_RINGS - 1)
-		var t1 := float(ring + 1) / float(SKIRT_RINGS - 1)
-		var y0 := lerpf(-0.18, 0.18, t0)
-		var y1 := lerpf(-0.18, 0.18, t1)
-		var r0 := lerpf(0.24, 0.195, t0)
-		var r1 := lerpf(0.24, 0.195, t1)
-		for segment in SKIRT_SEGMENTS:
-			var a0 := TAU * float(segment) / SKIRT_SEGMENTS
-			var a1 := TAU * float(segment + 1) / SKIRT_SEGMENTS
-			var p00 := _deform_skirt_vertex(Vector3(cos(a0) * r0, y0, sin(a0) * r0), leg_centers)
-			var p10 := _deform_skirt_vertex(Vector3(cos(a1) * r0, y0, sin(a1) * r0), leg_centers)
-			var p01 := _deform_skirt_vertex(Vector3(cos(a0) * r1, y1, sin(a0) * r1), leg_centers)
-			var p11 := _deform_skirt_vertex(Vector3(cos(a1) * r1, y1, sin(a1) * r1), leg_centers)
-			# Deux triangles par panneau, orientés vers l'extérieur.
-			st.add_vertex(p00)
-			st.add_vertex(p01)
-			st.add_vertex(p10)
-			st.add_vertex(p10)
-			st.add_vertex(p01)
-			st.add_vertex(p11)
-	st.index()
-	st.generate_normals()
-	return st.commit()
+func _set_pose(bone_name: String, pose: Quaternion) -> void:
+	var bone_id := int(_bone_ids.get(bone_name, -1))
+	if bone_id >= 0:
+		_skeleton.set_bone_pose_rotation(bone_id, pose)
 
 
-func _deform_skirt_vertex(vertex: Vector3, leg_centers: Array[Vector3]) -> Vector3:
-	var result := vertex
-	for center in leg_centers:
-		var vertical_distance := absf(result.y - center.y)
-		if vertical_distance >= 0.14:
-			continue
-		var offset := Vector2(result.x - center.x, result.z - center.z)
-		var distance := offset.length()
-		if distance >= SKIRT_COLLISION_RADIUS:
-			continue
-		var direction := offset / distance if distance > 0.001 else Vector2(result.x, result.z).normalized()
-		if direction.length_squared() < 0.001:
-			direction = Vector2.RIGHT
-		var vertical_falloff := 1.0 - smoothstep(0.0, 0.14, vertical_distance)
-		var push := (SKIRT_COLLISION_RADIUS - distance + 0.012) * vertical_falloff
-		result.x += direction.x * push
-		result.z += direction.y * push
-	return result
+func _update_head_attachment(bob: float) -> void:
+	if _head != null:
+		_head.position = _head_offset + Vector3.UP * bob
 
 
 func _update_blink(delta: float) -> void:
@@ -450,12 +438,14 @@ func _update_blink(delta: float) -> void:
 	_blink_t += delta
 	var k := 1.0 - 0.92 * sin(clampf(_blink_t / 0.16, 0.0, 1.0) * PI)
 	for e in _eye_nodes:
-		e.scale = Vector3(_eye_scale, _eye_scale * k, _eye_scale)
+		e.scale = Vector3(_eye_unit(), _eye_unit() * k, _eye_unit())
 	if _blink_t >= 0.16:
 		_blink_t = -1.0
 		_blink_in = randf_range(2.0, 5.0)
 		for e in _eye_nodes:
-			e.scale = Vector3.ONE * _eye_scale
+			e.scale = Vector3.ONE * _eye_unit()
+
+
 
 
 # --- Construction du corps (une seule fois) ---------------------------------
@@ -466,8 +456,6 @@ func _build() -> void:
 	_eye_mat = _new_mat(Color.WHITE)
 	_eye_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	_top_mat = _new_mat(Color.WHITE)
-	_skirt_mat = _top_mat.duplicate() as StandardMaterial3D
-	_skirt_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	_pants_mat = _new_mat(PANTS)
 	_shoe_mat = _new_mat(SHOES)
 	_dark_mat = _new_mat(MOUTH)
@@ -493,231 +481,157 @@ func _build() -> void:
 	_body_root = Node3D.new()
 	_body_root.name = "BodyRoot"
 	add_child(_body_root)
-	var packed := load(BASE_SCENE) as PackedScene
-	if packed == null:
-		push_error("CharacterModel : impossible de charger " + BASE_SCENE)
-		return
-	_rig_instance = packed.instantiate() as Node3D
-	_rig_instance.name = "RiggedCharacter"
-	# Le GLB est orienté de côté par rapport à l'axe +Z du jeu; cette rotation
-	# aligne le visage vers l'avant et les bras sur l'axe gauche/droite.
-	_rig_instance.rotation.y = -PI * 0.5
-	_rig_instance.scale = Vector3.ONE * 1.08
-	_body_root.add_child(_rig_instance)
-	_skeleton = _rig_instance.find_child("Skeleton3D", true, false) as Skeleton3D
-	if _skeleton == null:
-		push_error("CharacterModel : Skeleton3D absent de " + BASE_SCENE)
-	else:
-		for bone_name in ["mixamorig_Hips", "mixamorig_Spine", "mixamorig_Spine1", "mixamorig_Spine2", "mixamorig_Head", "mixamorig_LeftArm", "mixamorig_LeftForeArm", "mixamorig_LeftHand", "mixamorig_RightArm", "mixamorig_RightForeArm", "mixamorig_RightHand", "mixamorig_LeftUpLeg", "mixamorig_LeftLeg", "mixamorig_LeftFoot", "mixamorig_RightUpLeg", "mixamorig_RightLeg", "mixamorig_RightFoot"]:
-			_bone_ids[bone_name] = _skeleton.find_bone(bone_name)
-		_head_bone_id = int(_bone_ids.get("mixamorig_Head", -1))
-		_head_rest_position = HEAD_CENTER
-		for n in _rig_instance.find_children("*", "MeshInstance3D", true, false):
-			var mi := n as MeshInstance3D
-			if mi == null or mi.mesh == null or mi.mesh.get_surface_count() == 0:
-				continue
-			var source_mat := mi.get_active_material(0)
-			if source_mat is StandardMaterial3D:
-				_skin_mat = (source_mat as StandardMaterial3D).duplicate() as StandardMaterial3D
-				_skin_mat.roughness = 0.9
-				mi.material_override = _skin_mat
 
-	# Le pivot du haut pilote l'overlay de vêtement et reste synchronisé avec le buste.
+	# Pilotes d'animation : de simples Node3D qui stockent des angles.
 	_upper = Node3D.new()
-	_upper.position = UPPER_PIVOT
 	_body_root.add_child(_upper)
-	var shirt_mesh := _capsule(0.075, 0.32)
-	_shirt_overlay = _add(_upper, shirt_mesh, _top_mat, Vector3(0.0, 0.34, 0.012), Vector3(1.0, 0.95, 0.68))
-	_shirt_overlay.name = "TopOverlay"
-
-	# Les pivots conservent les coordonnées attendues par les gestes existants;
-	# la silhouette principale, elle, est déformée par le squelette GLB.
 	_leg_l = Node3D.new()
-	_leg_l.position = HIP_L
 	_body_root.add_child(_leg_l)
 	_leg_r = Node3D.new()
-	_leg_r.position = HIP_R
 	_body_root.add_child(_leg_r)
-	_leg_meshes = []
-	for leg_bone in ["mixamorig_LeftUpLeg", "mixamorig_LeftLeg", "mixamorig_RightUpLeg", "mixamorig_RightLeg"]:
-		var pants_anchor := _make_hand_attachment(leg_bone, leg_bone + "Pants")
-		var pants_mesh := _add(pants_anchor, _capsule(0.048, 0.25), _pants_mat, Vector3(0.0, 0.12, 0.0))
-		_leg_meshes.append(pants_mesh)
 	_foot_l = Node3D.new()
-	_foot_l.position = Vector3(0.0, -0.41, 0.0)
-	_leg_l.add_child(_foot_l)
+	_body_root.add_child(_foot_l)
 	_foot_r = Node3D.new()
-	_foot_r.position = Vector3(0.0, -0.41, 0.0)
-	_leg_r.add_child(_foot_r)
-	var shoe_l := _make_hand_attachment("mixamorig_LeftFoot", "LeftShoe")
-	var shoe_r := _make_hand_attachment("mixamorig_RightFoot", "RightShoe")
-	_add(shoe_l, _sphere(0.055), _shoe_mat, Vector3(0.0, 0.0, 0.025), Vector3(1.0, 0.55, 1.25))
-	_add(shoe_r, _sphere(0.055), _shoe_mat, Vector3(0.0, 0.0, 0.025), Vector3(1.0, 0.55, 1.25))
+	_body_root.add_child(_foot_r)
+	_arm_l = Node3D.new()
+	_body_root.add_child(_arm_l)
+	_arm_r = Node3D.new()
+	_body_root.add_child(_arm_r)
 
-	_arm_l = _make_hand_attachment("mixamorig_LeftHand", "LeftHandAttachment")
-	_arm_r = _make_hand_attachment("mixamorig_RightHand", "RightHandAttachment")
-	_sleeve_meshes = []
-	for sleeve in [["mixamorig_LeftArm", "LeftSleeve"], ["mixamorig_RightArm", "RightSleeve"]]:
-		var sleeve_anchor := _make_hand_attachment(str(sleeve[0]), str(sleeve[1]))
-		var sleeve_mesh := _add(sleeve_anchor, _capsule(0.045, 0.30), _top_mat, Vector3(0.0, 0.14, 0.0))
-		_sleeve_meshes.append(sleeve_mesh)
+	var packed := load(BASE_SCENE) as PackedScene
+	if packed != null:
+		_rig_instance = packed.instantiate() as Node3D
+		_rig_instance.name = "RiggedCharacter"
+		_body_root.add_child(_rig_instance)
+		var skeletons := _rig_instance.find_children("*", "Skeleton3D", true, false)
+		if not skeletons.is_empty():
+			_skeleton = skeletons[0] as Skeleton3D
+	else:
+		push_error("CharacterModel : impossible de charger " + BASE_SCENE)
+	if _skeleton == null:
+		push_error("CharacterModel : Skeleton3D absent de " + BASE_SCENE)
 
-	# Les options de visage restent des meshes procéduraux, positionnés sur le nouveau crâne.
+	# Têtes et mains : repères attachés aux os.
 	_head = Node3D.new()
-	_head.position = HEAD_CENTER
-	_body_root.add_child(_head)
+	_head.name = "Head"
+	if _skeleton != null:
+		for bone_name in BONE_NAMES:
+			var id := _skeleton.find_bone(bone_name)
+			_bone_ids[bone_name] = id
+			if id >= 0:
+				_bone_rest_pos[bone_name] = _skeleton.get_bone_rest(id).origin
+			else:
+				push_warning("CharacterModel : os manquant : " + bone_name)
+		for side in ["Left", "Right"]:
+			var arm_id := int(_bone_ids.get(side + "Arm", -1))
+			if arm_id >= 0:
+				var rest_x := _skeleton.get_bone_global_rest(arm_id).origin.x
+				if absf(rest_x) > 0.001:
+					_lateral[side] = signf(rest_x)
+		_paint_surfaces()
+		var head_id := int(_bone_ids.get("Head", -1))
+		var head_att := _bone_attachment("Head", "HeadAttachment")
+		if head_att != null and head_id >= 0:
+			_head_offset = HEAD_CENTER - _skeleton.get_bone_global_rest(head_id).origin
+			head_att.add_child(_head)
+		var hand_att := _bone_attachment("RightHand", "RightHandAttachment")
+		_grip_r = Node3D.new()
+		_grip_r.name = "RightGrip"
+		if hand_att != null:
+			# Paume : un peu au-delà du poignet, le long de la main (qui part vers le côté du bras).
+			_grip_r.position = Vector3(0.045 * float(_lateral["Right"]), 0.0, 0.0)
+			# Annule la rotation du bras baissé : ce repère reste « Y haut, Z devant » quand le bras pend.
+			var rest_phi := -float(_lateral["Right"]) * ARM_DOWN
+			_grip_r.basis = Basis(Vector3.BACK, -rest_phi)
+			hand_att.add_child(_grip_r)
+	if _head.get_parent() == null:
+		_head_offset = HEAD_CENTER
+		_body_root.add_child(_head)
+	if _grip_r == null:
+		_grip_r = Node3D.new()
+	if _grip_r.get_parent() == null:
+		_body_root.add_child(_grip_r)
+
 	_nose_pivot = Node3D.new()
-	_nose_pivot.position = NOSE_CENTER - HEAD_CENTER
+	_nose_pivot.position = Vector3(0.0, NOSE_Y - HEAD_CENTER.y, _face_z(0.0, NOSE_Y) + 0.004 - HEAD_CENTER.z)
 	_head.add_child(_nose_pivot)
+	var nose := _add(_nose_pivot, _sphere(0.016), _skin_mat, Vector3.ZERO, Vector3(1.0, 0.9, 0.95))
+	nose.name = "Nose"
 	_cheeks_root = Node3D.new()
 	_head.add_child(_cheeks_root)
 	_mouth_root = Node3D.new()
 	_head.add_child(_mouth_root)
 	_brows_root = Node3D.new()
-	_brows_root.scale = Vector3.ONE * 0.46
 	_head.add_child(_brows_root)
 	_glasses_root = Node3D.new()
-	_glasses_root.scale = Vector3.ONE * 0.46
 	_head.add_child(_glasses_root)
 	_eyes_root = Node3D.new()
-	_eyes_root.scale = Vector3.ONE * 0.46
 	_head.add_child(_eyes_root)
-	_mouth_root.scale = Vector3.ONE * 0.55
-	_cheeks_root.scale = Vector3.ONE * 0.52
 	_hair_root = Node3D.new()
-	_hair_root.scale = Vector3(0.30, 0.30, 0.30)
+	# La calotte est une demi-sphère de rayon 0,345 « unités » : on l'ajuste au crâne (≈ 0,12 x 0,14 x 0,12).
+	_hair_root.scale = Vector3(0.355, 0.40, 0.355)
 	_head.add_child(_hair_root)
 
 
-func _make_hand_attachment(bone_name: String, node_name: String) -> Node3D:
-	var anchor := Node3D.new()
-	anchor.name = node_name
-	if _skeleton != null:
-		var attachment := BoneAttachment3D.new()
-		attachment.name = node_name
-		attachment.bone_name = bone_name
-		_skeleton.add_child(attachment)
-		anchor = attachment
-	else:
-		_body_root.add_child(anchor)
-	return anchor
+func _bone_attachment(bone_name: String, node_name: String) -> BoneAttachment3D:
+	if _skeleton == null or int(_bone_ids.get(bone_name, -1)) < 0:
+		return null
+	var attachment := BoneAttachment3D.new()
+	attachment.name = node_name
+	attachment.bone_name = bone_name
+	_skeleton.add_child(attachment)
+	return attachment
 
 
-func _set_bone_rotation(bone_name: String, axis: Vector3, angle: float) -> void:
-	if _skeleton == null:
-		return
-	var bone_id := int(_bone_ids.get(bone_name, -1))
-	if bone_id >= 0:
-		_skeleton.set_bone_pose_rotation(bone_id, Quaternion(axis, angle))
-
-
-func _set_bone_pose(bone_name: String, pose: Quaternion) -> void:
-	if _skeleton == null:
-		return
-	var bone_id := int(_bone_ids.get(bone_name, -1))
-	if bone_id >= 0:
-		_skeleton.set_bone_pose_rotation(bone_id, pose)
-
-
-func _apply_rig_pose() -> void:
-	if _skeleton == null:
-		return
-	# Les axes locaux Mixamo sont différents des anciens pivots Node3D :
-	# l'axe X des membres commande l'élévation, Z le balancement avant/arrière.
-	_set_bone_rotation("mixamorig_LeftUpLeg", Vector3.RIGHT, _leg_l.rotation.x)
-	_set_bone_rotation("mixamorig_RightUpLeg", Vector3.RIGHT, _leg_r.rotation.x)
-	_set_bone_rotation("mixamorig_LeftLeg", Vector3.RIGHT, maxf(0.0, _foot_l.rotation.x))
-	_set_bone_rotation("mixamorig_RightLeg", Vector3.RIGHT, maxf(0.0, _foot_r.rotation.x))
-	_set_bone_rotation("mixamorig_LeftFoot", Vector3.RIGHT, _foot_l.rotation.x * 0.35)
-	_set_bone_rotation("mixamorig_RightFoot", Vector3.RIGHT, _foot_r.rotation.x * 0.35)
-	_set_bone_pose("mixamorig_LeftArm", Quaternion(Vector3.RIGHT, -_arm_l.rotation.z) * Quaternion(Vector3.FORWARD, _arm_l.rotation.x))
-	_set_bone_pose("mixamorig_RightArm", Quaternion(Vector3.RIGHT, _arm_r.rotation.z) * Quaternion(Vector3.FORWARD, -_arm_r.rotation.x))
-	_set_bone_rotation("mixamorig_LeftForeArm", Vector3.RIGHT, maxf(0.0, -_arm_l.rotation.x * 0.22))
-	_set_bone_rotation("mixamorig_RightForeArm", Vector3.RIGHT, maxf(0.0, -_arm_r.rotation.x * 0.22))
-	_set_bone_rotation("mixamorig_Spine2", Vector3.UP, _upper.rotation.y)
-	_set_bone_rotation("mixamorig_Spine1", Vector3.RIGHT, _body_root.rotation.x * 0.35)
-	_skeleton.force_update_all_bone_transforms()
-
-
-func _update_head_attachment(bob: float) -> void:
-	if _head == null:
-		return
-	var delta := Vector3.ZERO
-	if _skeleton != null and _head_bone_id >= 0:
-		var current := _skeleton.get_bone_global_pose(_head_bone_id)
-		var rest := _skeleton.get_bone_global_rest(_head_bone_id)
-		delta = _rig_instance.transform.basis * (current.origin - rest.origin)
-	_head.position = _head_rest_position + delta + Vector3.UP * bob
-
-
-## Articulation : un pivot placé en `joint`, qui porte les pièces `parts` (déjà positionnées
-## comme dans le modèle). `parent_origin` = point du modèle placé à l'origine du parent.
-func _make_limb(parent: Node3D, parent_origin: Vector3, joint: Vector3, meshes: Dictionary, parts: Array, mats: Array) -> Node3D:
-	var pivot := Node3D.new()
-	pivot.position = joint - parent_origin
-	parent.add_child(pivot)
-	for i in parts.size():
-		_add_part(pivot, meshes, str(parts[i]), mats[i], joint)
-	return pivot
-
-
-## Coupe la pièce `src` en deux selon le signe de x : gauche (x < 0) et droite (x > 0).
-func _split_part(meshes: Dictionary, src: String, name_l: String, name_r: String) -> void:
-	if not meshes.has(src):
-		return
-	var mesh: Mesh = meshes[src]
-	var arrays := mesh.surface_get_arrays(0)
-	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
-	var idx := PackedInt32Array()
-	var raw = arrays[Mesh.ARRAY_INDEX]
-	if raw is PackedInt32Array and raw.size() > 0:
-		idx = raw
-	else:
-		for i in verts.size():
-			idx.append(i)
-	var left := PackedInt32Array()
-	var right := PackedInt32Array()
-	for i in range(0, idx.size() - 2, 3):
-		var cx := (verts[idx[i]].x + verts[idx[i + 1]].x + verts[idx[i + 2]].x) / 3.0
-		if cx < 0.0:
-			left.append(idx[i])
-			left.append(idx[i + 1])
-			left.append(idx[i + 2])
-		else:
-			right.append(idx[i])
-			right.append(idx[i + 1])
-			right.append(idx[i + 2])
-	for side in [[name_l, left], [name_r, right]]:
-		var a := arrays.duplicate()
-		a[Mesh.ARRAY_INDEX] = side[1]
-		var m := ArrayMesh.new()
-		m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
-		meshes[side[0]] = m
-
-
-## Charge le GLB et renvoie {nom: Mesh}.
-func _load_base_meshes() -> Dictionary:
-	var out := {}
-	var packed := load(BASE_SCENE) as PackedScene
-	if packed == null:
-		push_error("CharacterModel : impossible de charger " + BASE_SCENE)
-		return out
-	var root := packed.instantiate()
-	for n in root.find_children("*", "MeshInstance3D", true, false):
+## Associe chaque surface du GLB à son matériau (couleurs changées par apply()).
+func _paint_surfaces() -> void:
+	for n in _rig_instance.find_children("*", "MeshInstance3D", true, false):
 		var mi := n as MeshInstance3D
-		out[str(mi.name)] = mi.mesh
-	root.free()
-	return out
+		if mi == null or mi.mesh == null:
+			continue
+		for s in mi.mesh.get_surface_count():
+			var source := mi.mesh.surface_get_material(s)
+			var surface_name := String(source.resource_name) if source != null else ""
+			var kind := ""
+			for candidate in SURFACE_ORDER:
+				if surface_name.begins_with(candidate) and candidate.length() > kind.length():
+					kind = candidate
+			if kind == "" and s < SURFACE_ORDER.size():
+				kind = SURFACE_ORDER[s]
+			match kind:
+				"Top", "SleeveShort":
+					mi.set_surface_override_material(s, _top_mat)
+				"SleeveLong":
+					mi.set_surface_override_material(s, _skin_mat)
+					_sleeve_long_surfaces.append([mi, s])
+				"Pants":
+					mi.set_surface_override_material(s, _pants_mat)
+				"Shoes":
+					mi.set_surface_override_material(s, _shoe_mat)
+				_:
+					mi.set_surface_override_material(s, _skin_mat)
 
 
-## Ajoute une pièce du GLB. `origin` = point du modèle placé à l'origine du parent.
-func _add_part(parent: Node3D, meshes: Dictionary, part: String, mat: Material, origin: Vector3 = Vector3.ZERO) -> MeshInstance3D:
-	if not meshes.has(part):
-		push_warning("CharacterModel : pièce manquante dans le GLB : " + part)
-		var empty := MeshInstance3D.new()
-		parent.add_child(empty)
-		return empty
-	return _add(parent, meshes[part], mat, -origin)
+func _eye_unit() -> float:
+	return EYE_UNIT * _eye_scale
+
+
+## Profondeur (z) de la surface du visage pour un point (x, y) : courbe verticale mesurée
+## sur le maillage, arrondie horizontalement.
+func _face_z(x: float, y: float) -> float:
+	var yy := clampf(y, FACE_YS[0], FACE_YS[FACE_YS.size() - 1])
+	var base: float = FACE_ZS[FACE_ZS.size() - 1]
+	for i in FACE_YS.size() - 1:
+		if yy <= FACE_YS[i + 1]:
+			base = lerpf(FACE_ZS[i], FACE_ZS[i + 1], (yy - FACE_YS[i]) / (FACE_YS[i + 1] - FACE_YS[i]))
+			break
+	var ax := minf(absf(x), FACE_R * 0.95)
+	return base - (FACE_R - sqrt(FACE_R * FACE_R - ax * ax))
+
+
+## Angle d'un élément posé sur la joue à l'abscisse x (il suit la courbure du visage).
+func _face_yaw(x: float) -> float:
+	return asin(minf(absf(x) / FACE_R, 0.95)) * 0.85 * signf(x)
 
 
 # --- Parties variables ---------------------------------------------------------
@@ -761,10 +675,11 @@ func _build_eyes(style: int) -> void:
 	_eye_nodes.clear()
 	for i in 2:
 		var side := -1.0 if i == 0 else 1.0
+		var x := side * EYE_X
 		var g := Node3D.new()
-		g.position = Vector3(side * EYE_X, EYE_Y, 0.080 - HEAD_CENTER.z)
-		g.rotation.y = side * 0.30 # tourné pour épouser la rondeur du visage
-		g.scale = Vector3.ONE * _eye_scale
+		g.position = Vector3(x, EYE_Y - HEAD_CENTER.y, _face_z(x, EYE_Y) - 0.002 - HEAD_CENTER.z)
+		g.rotation.y = _face_yaw(x) # tourné pour épouser la rondeur du visage
+		g.scale = Vector3.ONE * _eye_unit()
 		_eyes_root.add_child(g)
 		_eye_nodes.append(g)
 		var st := style
@@ -807,17 +722,6 @@ func _build_eyes(style: int) -> void:
 				_add_bar(g, Vector3(-0.054, 0.012, 0.014), Vector3(0.054, 0.012, 0.014), 0.006, _pupil_mat)
 
 
-## Face de la tête : profondeur z (coordonnées du modèle) pour un point (x, y) du visage.
-func _face_z(x: float, y: float) -> float:
-	var ys := [0.8, 0.85, 0.9, 0.95, 1.0, 1.05, 1.1, 1.15]
-	var zs := [0.075, 0.084, 0.091, 0.092, 0.090, 0.084, 0.074, 0.058]
-	var yy := clampf(y, 0.8, 1.15)
-	var base: float = zs[zs.size() - 1]
-	for i in ys.size() - 1:
-		if yy <= ys[i + 1]:
-			base = lerpf(zs[i], zs[i + 1], (yy - ys[i]) / (ys[i + 1] - ys[i]))
-			break
-	return base - 1.55 * x * x
 
 
 func _build_brows(style: int) -> void:
@@ -826,10 +730,12 @@ func _build_brows(style: int) -> void:
 		return
 	for i in 2:
 		var side := -1.0 if i == 0 else 1.0
-		var y := EYE_Y + 0.105
+		var x := side * EYE_X
+		var y := EYE_Y + 0.052
 		var g := Node3D.new()
-		g.position = Vector3(side * EYE_X, y, _face_z(EYE_X, HEAD_CENTER.y + y) + 0.003 - HEAD_CENTER.z)
-		g.rotation.y = side * 0.30
+		g.position = Vector3(x, y - HEAD_CENTER.y, _face_z(x, y) + 0.003 - HEAD_CENTER.z)
+		g.rotation.y = _face_yaw(x)
+		g.scale = Vector3.ONE * BROW_UNIT
 		_brows_root.add_child(g)
 		match style:
 			0: # Fins
@@ -844,10 +750,13 @@ func _build_brows(style: int) -> void:
 				_add_bar(g, Vector3(-side * 0.04, -0.012, 0), Vector3(side * 0.04, 0.014, 0), 0.0065, _brow_mat)
 
 
+
+
 func _build_mouth(style: int) -> void:
 	_clear(_mouth_root)
 	var g := Node3D.new()
-	g.position = Vector3(0, -0.058, 0.088 - HEAD_CENTER.z)
+	g.position = Vector3(0, MOUTH_Y - HEAD_CENTER.y, _face_z(0.0, MOUTH_Y) + 0.002 - HEAD_CENTER.z)
+	g.scale = Vector3.ONE * MOUTH_UNIT
 	_mouth_root.add_child(g)
 	match style:
 		0: # Sourire
@@ -869,40 +778,42 @@ func _build_mouth(style: int) -> void:
 			_add(g, _arc_mesh(0.045, 0.012, 35.0, 145.0), _dark_mat, Vector3(0, -0.068, 0))
 
 
+
+
 func _build_cheeks(style: int) -> void:
 	_clear(_cheeks_root)
 	for i in 2:
 		var side := -1.0 if i == 0 else 1.0
 		match style:
 			0, 1: # Rondes / Larges
-				var y := -0.105
-				var x := 0.055
 				var big := style == 1
-				var c := _add(_cheeks_root, _sphere(0.05 if big else 0.04), _cheek_mat,
-					Vector3(side * x, y, _face_z(x, HEAD_CENTER.y + y) - 0.004 - HEAD_CENTER.z),
-					Vector3(1.5 if big else 1.0, 0.8, 0.3))
-				c.rotation.y = side * 0.35
+				var x := side * CHEEK_X
+				var c := _add(_cheeks_root, _sphere(0.027 if big else 0.022), _cheek_mat,
+					Vector3(x, CHEEK_Y - HEAD_CENTER.y, _face_z(x, CHEEK_Y) - 0.003 - HEAD_CENTER.z),
+					Vector3(1.45 if big else 1.2, 0.85, 0.3))
+				c.rotation.y = _face_yaw(x)
 			2: # Rousseurs
 				for p in [Vector2(0.035, -0.035), Vector2(0.050, -0.030), Vector2(0.045, -0.052), Vector2(0.060, -0.047), Vector2(0.025, -0.047), Vector2(0.055, -0.065)]:
-					var x: float = p.x
-					var y: float = p.y
-					var f := _add(_cheeks_root, _sphere(0.0075), _freckle_mat,
-						Vector3(side * x, y, _face_z(x, HEAD_CENTER.y + y) + 0.001 - HEAD_CENTER.z),
+					var x: float = side * (0.03 + p.x * 0.9)
+					var y: float = 1.03 + p.y * 0.6
+					var f := _add(_cheeks_root, _sphere(0.006), _freckle_mat,
+						Vector3(x, y - HEAD_CENTER.y, _face_z(x, y) + 0.001 - HEAD_CENTER.z),
 						Vector3(1.0, 1.0, 0.3))
-					f.rotation.y = side * 0.35
+					f.rotation.y = _face_yaw(x)
 
 
 func _build_glasses(style: int) -> void:
 	_clear(_glasses_root)
 	if style == 0:
 		return
-	var zf := 0.105 - HEAD_CENTER.z
-	var yy := EYE_Y + 0.0
+	var yy := EYE_Y - HEAD_CENTER.y
+	var zf := _face_z(EYE_X, EYE_Y) + 0.012 - HEAD_CENTER.z
 	for i in 2:
 		var side := -1.0 if i == 0 else 1.0
 		var lens := Node3D.new()
 		lens.position = Vector3(side * EYE_X, yy, zf)
-		lens.rotation.y = side * 0.2
+		lens.rotation.y = _face_yaw(side * EYE_X) * 0.8
+		lens.scale = Vector3.ONE * 0.5 # formes dessinées en unités de conception
 		_glasses_root.add_child(lens)
 		match style:
 			1, 3: # Rondes / Soleil
@@ -933,11 +844,11 @@ func _build_glasses(style: int) -> void:
 				_add(lens, box, _lens_clear_mat)
 			_: # 4 : Cœurs (verres teintés)
 				_add(lens, _heart_mesh(0.075), _lens_tint_mat, Vector3(0, 0.004, 0))
-	# Pont et branches
-	_add_bar(_glasses_root, Vector3(-0.07, yy + 0.012, zf), Vector3(0.07, yy + 0.012, zf), 0.0055, _frame_mat)
+	# Pont et branches (coordonnées en mètres)
+	_add_bar(_glasses_root, Vector3(-0.022, yy + 0.008, zf), Vector3(0.022, yy + 0.008, zf), 0.003, _frame_mat)
 	for i in 2:
 		var side := -1.0 if i == 0 else 1.0
-		_add_bar(_glasses_root, Vector3(side * (EYE_X + 0.066), yy + 0.01, zf - 0.012), Vector3(side * 0.09, yy + 0.005, 0.035 - HEAD_CENTER.z), 0.0055, _frame_mat)
+		_add_bar(_glasses_root, Vector3(side * (EYE_X + 0.034), yy + 0.004, zf - 0.006), Vector3(side * 0.112, yy + 0.0, -0.01), 0.003, _frame_mat)
 
 
 func _apply_nose(style: int) -> void:
@@ -953,18 +864,12 @@ func _apply_nose(style: int) -> void:
 
 
 func _apply_top(style: int) -> void:
-	# La robe est temporairement désactivée ; borne aussi les anciennes sauvegardes.
 	style = clampi(style, 0, 1)
-	_wearing_dress = false
-	for m in _sleeve_meshes:
-		m.material_override = _top_mat if style == 1 else _skin_mat
-	if _shirt_overlay != null:
-		_shirt_overlay.visible = true
-		_shirt_overlay.material_override = _top_mat
-	if _skirt != null:
-		_skirt.visible = false
-	for m in _leg_meshes:
-		m.material_override = _pants_mat
+	# T-shirt : manches courtes ; pull : manches longues (même couleur que le haut).
+	for entry in _sleeve_long_surfaces:
+		var mi := entry[0] as MeshInstance3D
+		if is_instance_valid(mi):
+			mi.set_surface_override_material(int(entry[1]), _top_mat if style == 1 else _skin_mat)
 
 
 # --- Utilitaires ---------------------------------------------------------------

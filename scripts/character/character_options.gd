@@ -8,7 +8,7 @@ const KEYS := [
 	"skin", "cheek_style", "blush_color",
 	"hair_style", "hair_color",
 	"eye_style", "eye_size", "eye_color",
-	"brow_style", "mouth_style", "nose_style",
+	"brow_style", "mouth_style", "nose_style", "beard_style",
 	"glasses_style", "glasses_color",
 	"top_style", "top_color",
 ]
@@ -17,7 +17,7 @@ const DEFAULTS := {
 	"skin": 1, "cheek_style": 0, "blush_color": 0,
 	"hair_style": 0, "hair_color": 1,
 	"eye_style": 0, "eye_size": 1, "eye_color": 0,
-	"brow_style": 0, "mouth_style": 0, "nose_style": 1,
+	"brow_style": 0, "mouth_style": 0, "nose_style": 1, "beard_style": 0,
 	"glasses_style": 0, "glasses_color": 0,
 	"top_style": 0, "top_color": 0,
 }
@@ -29,16 +29,27 @@ const BLUSH_COLORS := [Color("#FF8FA3"), Color("#FFA98A"), Color("#E8574F"), Col
 const GLASSES_COLORS := [Color("#2B2020"), Color("#8B5A3C"), Color("#E8574F"), Color("#F29CB7"), Color("#4F8FD9"), Color("#E8B63A"), Color("#FFFDF8")]
 const TOP_COLORS := [Color("#FFD966"), Color("#FFC6D6"), Color("#BFE6F7"), Color("#8ED1A9"), Color("#F4A261"), Color("#B8A1E3"), Color("#FFFDF8"), Color("#E76F6F")]
 
-const HAIR_STYLES := ["Court", "Mi-long", "Chignon", "Couettes", "Bouclé"]
+const HAIR_STYLES := ["Court", "Mi-long", "Chignon", "Couettes", "Bouclé", "Ras", "Coiffé", "Hérissé", "Sur le côté", "Queue de cheval", "Long"]
 const EYE_STYLES := ["Ronds", "Brillants", "Joyeux", "Paisibles", "Grands", "Étoiles", "Cœurs", "Cils", "Sommeil", "Clin d'œil"]
-const TOP_STYLES := ["T-shirt", "Pull"]
+const TOP_STYLES := ["T-shirt", "Pull", "Débardeur"]
 const EYE_SIZES := ["Petits", "Moyens", "Grands"]
 const BROW_STYLES := ["Fins", "Épais", "Arqués", "Doux", "Vifs", "Aucun"]
 const MOUTH_STYLES := ["Sourire", "Rieur", "Petit o", "Neutre", "Chat", "Taquin", "Triste"]
 const NOSE_STYLES := ["Petit", "Normal", "Grand", "Rond"]
 const CHEEK_STYLES := ["Rondes", "Larges", "Rousseurs", "Aucune"]
 const GLASSES_STYLES := ["Aucune", "Rondes", "Carrées", "Soleil", "Cœurs"]
+const BEARD_STYLES := ["Aucune", "Moustache", "Bouc", "Barbe"]
+## « gender » n'est plus un modèle 3D : c'est un préréglage de départ (Femme / Homme). Le même
+## personnage sert pour les deux ; choisir un préréglage règle coiffure, sourcils, bouche, nez,
+## joues, yeux, barbe et couleur du haut. Teint, couleur des cheveux et des yeux, lunettes et
+## rougeurs ne sont pas touchés. Tout reste modifiable ensuite.
 const GENDER_STYLES := ["Femme", "Homme"]
+const PRESETS := [
+	{"hair_style": 1, "brow_style": 0, "mouth_style": 0, "cheek_style": 0, "nose_style": 0,
+		"eye_style": 7, "eye_size": 1, "beard_style": 0, "top_style": 0, "top_color": 1},
+	{"hair_style": 6, "brow_style": 1, "mouth_style": 0, "cheek_style": 3, "nose_style": 1,
+		"eye_style": 0, "eye_size": 1, "beard_style": 3, "top_style": 0, "top_color": 2},
+]
 
 
 static func default_appearance() -> Dictionary:
@@ -68,6 +79,8 @@ static func names_for(key: String) -> Array:
 	match key:
 		"gender":
 			return GENDER_STYLES
+		"beard_style":
+			return BEARD_STYLES
 		"hair_style":
 			return HAIR_STYLES
 		"eye_style":
@@ -104,6 +117,16 @@ static func sanitize(app: Dictionary) -> Dictionary:
 	return out
 
 
+## Applique un préréglage (0 = Femme, 1 = Homme) sur une apparence ; renvoie une copie.
+static func apply_preset(app: Dictionary, preset: int) -> Dictionary:
+	var out := app.duplicate()
+	out["gender"] = preset
+	var values: Dictionary = PRESETS[clampi(preset, 0, PRESETS.size() - 1)]
+	for key in values:
+		out[key] = values[key]
+	return out
+
+
 ## Apparence entièrement aléatoire (les lunettes restent rares).
 static func random_appearance() -> Dictionary:
 	var out := {}
@@ -111,4 +134,6 @@ static func random_appearance() -> Dictionary:
 		out[key] = randi() % count_for(key)
 	if randf() < 0.65:
 		out["glasses_style"] = 0
+	if randf() < 0.7:
+		out["beard_style"] = 0
 	return out

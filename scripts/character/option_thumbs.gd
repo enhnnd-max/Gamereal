@@ -15,6 +15,7 @@ const FRAMES := {
 	"brow_style": [1.09, 0.9],
 	"mouth_style": [1.0, 0.7],
 	"nose_style": [1.03, 0.65],
+	"beard_style": [1.0, 0.75],
 	"cheek_style": [1.03, 1.0],
 	"glasses_style": [1.07, 1.0],
 	"top_style": [0.72, 2.4],
@@ -82,14 +83,11 @@ func _run() -> void:
 		if not is_instance_valid(target):
 			continue
 		var app: Dictionary = job["app"]
-		app[job["key"]] = job["index"]
 		if job["key"] == "gender":
-			_model.queue_free()
-			_model = CharacterModel.create(app)
-			_vp.add_child(_model)
-			await get_tree().process_frame
+			app = CharacterOptions.apply_preset(app, int(job["index"])) # préréglage Femme / Homme
 		else:
-			_model.apply(app)
+			app[job["key"]] = job["index"]
+		_model.apply(app)
 		var frame: Array = FRAMES.get(job["key"], [1.0, 1.5])
 		_cam.position = Vector3(0.0, float(frame[0]), float(frame[1]))
 		_vp.render_target_update_mode = SubViewport.UPDATE_ONCE

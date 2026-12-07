@@ -4,11 +4,11 @@ extends BaseScreen
 
 const PREVIEW_BG := Color("#D9EEF7")
 const CATEGORIES := [
-	{"label": "Modèle", "rows": [["gender", "Modèle"]]},
+	{"label": "Départ", "rows": [["gender", "Préréglage"]]},
 	{"label": "Peau", "rows": [["skin", "Teint"], ["cheek_style", "Joues"], ["blush_color", "Rougeurs"]]},
 	{"label": "Cheveux", "rows": [["hair_style", "Coiffure"], ["hair_color", "Couleur"]]},
 	{"label": "Yeux", "rows": [["eye_style", "Forme"], ["eye_size", "Taille"], ["eye_color", "Couleur"]]},
-	{"label": "Visage", "rows": [["brow_style", "Sourcils"], ["mouth_style", "Bouche"], ["nose_style", "Nez"]]},
+	{"label": "Visage", "rows": [["brow_style", "Sourcils"], ["mouth_style", "Bouche"], ["nose_style", "Nez"], ["beard_style", "Barbe"]]},
 	{"label": "Lunettes", "rows": [["glasses_style", "Monture"], ["glasses_color", "Couleur"]]},
 	{"label": "Haut", "rows": [["top_style", "Style"], ["top_color", "Couleur"]]},
 ]
@@ -262,6 +262,12 @@ func _style_toggle(b: Button, font_size: int) -> void:
 
 
 func _on_option(key: String, index: int) -> void:
+	if key == "gender":
+		# Préréglage Femme / Homme : règle d'un coup coiffure, sourcils, barbe, etc.
+		_appearance = CharacterOptions.apply_preset(_appearance, index)
+		_preview.set_appearance(_appearance)
+		_render_options()
+		return
 	_appearance[key] = index
 	_preview.set_appearance(_appearance)
 	_refresh_thumbs(key) # les autres vignettes tiennent compte du nouveau choix

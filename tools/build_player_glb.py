@@ -2,10 +2,6 @@
 # Prépare le modèle du joueur pour Godot à partir du GLB brut (Tripo / Mixamo-like).
 #
 #   python3 tools/build_player_glb.py assets/models/source/player_rigged_tripo.glb assets/models/player_rigged.glb
-#   python3 tools/build_player_glb.py assets/models/source/player_male_tripo.glb assets/models/player_male_rigged.glb
-#
-# Deux squelettes d'entrée sont reconnus automatiquement : « mixamorig:* » (femme) et
-# « Pelvis / L_Thigh / ... » (homme, avec os de torsion fusionnés dans l'os parent).
 #
 # Ce que fait le script :
 #   1. Remet le personnage dans le repère du jeu : regarde vers +Z, pieds à y = 0,
@@ -22,16 +18,12 @@ import numpy as np
 
 SCALE = 1.2
 # --- Découpes (repère du jeu, mètres) ---------------------------------------------
-#   y_shoe   : sous cette hauteur : chaussures
-#   y_waist  : entre chaussures et ceinture : pantalon
-#   y_neck   : au-dessus (au centre du buste) : cou et tête = peau
-#   x_shoulder : |x| au-delà : bras (manches)
-#   x_sleeve_short : fin de la manche courte (T-shirt)
-#   x_wrist  : fin de la manche longue (pull) : après, la main
-CUTS = {
-    "female": dict(y_shoe=0.080, y_waist=0.600, y_neck=0.906, x_shoulder=0.135, x_sleeve_short=0.225, x_wrist=0.405),
-    "male":   dict(y_shoe=0.080, y_waist=0.680, y_neck=0.910, x_shoulder=0.135, x_sleeve_short=0.225, x_wrist=0.335),
-}
+Y_SHOE = 0.080      # sous cette hauteur : chaussures
+Y_WAIST = 0.600     # entre chaussures et ceinture : pantalon
+Y_NECK = 0.906      # au-dessus (au centre du buste) : cou et tête = peau
+X_SHOULDER = 0.135  # |x| au-delà : bras (manches)
+X_SLEEVE_SHORT = 0.225  # fin de la manche courte (T-shirt)
+X_WRIST = 0.405     # fin de la manche longue (pull) : après, la main
 
 SURFACES = ["Skin", "Top", "SleeveShort", "SleeveLong", "Pants", "Shoes"]
 
@@ -80,23 +72,6 @@ BONES = ["Hips", "Spine", "Spine1", "Spine2", "Neck", "Head",
          "RightShoulder", "RightArm", "RightForeArm", "RightHand",
          "LeftUpLeg", "LeftLeg", "LeftFoot", "LeftToeBase",
          "RightUpLeg", "RightLeg", "RightFoot", "RightToeBase"]
-
-# Squelette « homme » : chaque os d'origine -> os du squelette propre. Les os de torsion sont
-# fusionnés dans leur parent ; Spine1 n'a pas d'équivalent (os synthétisé, sans poids).
-MALE_MAP = {"Root": "Hips", "Hip": "Hips", "Pelvis": "Hips", "Waist": "Hips",
-            "Spine01": "Spine", "Spine02": "Spine2",
-            "NeckTwist01": "Neck", "NeckTwist02": "Neck", "Head": "Head"}
-for _s, _n in (("L", "Left"), ("R", "Right")):
-    MALE_MAP.update({
-        f"{_s}_Clavicle": f"{_n}Shoulder",
-        f"{_s}_Upperarm": f"{_n}Arm", f"{_s}_UpperarmTwist01": f"{_n}Arm", f"{_s}_UpperarmTwist02": f"{_n}Arm",
-        f"{_s}_Forearm": f"{_n}ForeArm", f"{_s}_ForearmTwist01": f"{_n}ForeArm", f"{_s}_ForearmTwist02": f"{_n}ForeArm",
-        f"{_s}_Hand": f"{_n}Hand",
-        f"{_s}_Thigh": f"{_n}UpLeg", f"{_s}_ThighTwist01": f"{_n}UpLeg", f"{_s}_ThighTwist02": f"{_n}UpLeg",
-        f"{_s}_Calf": f"{_n}Leg", f"{_s}_CalfTwist01": f"{_n}Leg", f"{_s}_CalfTwist02": f"{_n}Leg",
-        f"{_s}_Foot": f"{_n}Foot", f"{_s}_ToeBase": f"{_n}ToeBase",
-    })
-
 PARENT = {"Hips": None, "Spine": "Hips", "Spine1": "Spine", "Spine2": "Spine1", "Neck": "Spine2", "Head": "Neck",
           "LeftShoulder": "Spine2", "LeftArm": "LeftShoulder", "LeftForeArm": "LeftArm", "LeftHand": "LeftForeArm",
           "RightShoulder": "Spine2", "RightArm": "RightShoulder", "RightForeArm": "RightArm", "RightHand": "RightForeArm",
@@ -175,27 +150,27 @@ class Soup:
         return hi, lo
 
 
-def build_regions(soup, tris, cut):
+def build_regions(soup, tris):
     """Découpe tous les triangles en surfaces nommées."""
     out = {k: [] for k in SURFACES}
-    above, shoes = soup.split(tris, 1, cut["y_shoe"])
+    above, shoes = soup.split(tris, 1, Y_SHOE)
     out["Shoes"] = shoes
-    upper, pants = soup.split(above, 1, cut["y_waist"])
+    upper, pants = soup.split(above, 1, Y_WAIST)
     out["Pants"] = pants
     # split() renvoie (côté >= valeur, côté <= valeur).
-    # Colonne centrale (|x| < cut["x_shoulder"]) = buste + tête ; de chaque côté = un bras.
-    not_right, right_arm = soup.split(upper, 0, -cut["x_shoulder"])   # x >= -X | x <= -X
-    left_arm, column = soup.split(not_right, 0, cut["x_shoulder"])    # x >= X  | -X <= x <= X
-    head, torso = soup.split(column, 1, cut["y_neck"])
+    # Colonne centrale (|x| < X_SHOULDER) = buste + tête ; de chaque côté = un bras.
+    not_right, right_arm = soup.split(upper, 0, -X_SHOULDER)   # x >= -X | x <= -X
+    left_arm, column = soup.split(not_right, 0, X_SHOULDER)    # x >= X  | -X <= x <= X
+    head, torso = soup.split(column, 1, Y_NECK)
     out["Skin"] += head
     out["Top"] += torso
     for arm, sign in ((left_arm, 1), (right_arm, -1)):
         if sign > 0:
-            outer, short = soup.split(arm, 0, cut["x_sleeve_short"])        # outer: x >= X_SS
-            hand, long_ = soup.split(outer, 0, cut["x_wrist"])              # hand: x >= cut["x_wrist"]
+            outer, short = soup.split(arm, 0, X_SLEEVE_SHORT)        # outer: x >= X_SS
+            hand, long_ = soup.split(outer, 0, X_WRIST)              # hand: x >= X_WRIST
         else:
-            short, outer = soup.split(arm, 0, -cut["x_sleeve_short"])       # outer: x <= -X_SS
-            long_, hand = soup.split(outer, 0, -cut["x_wrist"])             # hand: x <= -cut["x_wrist"]
+            short, outer = soup.split(arm, 0, -X_SLEEVE_SHORT)       # outer: x <= -X_SS
+            long_, hand = soup.split(outer, 0, -X_WRIST)             # hand: x <= -X_WRIST
         out["SleeveShort"] += short
         out["SleeveLong"] += long_
         out["Skin"] += hand
@@ -227,25 +202,17 @@ def main(src, dst):
         return m
 
     skin = j["skins"][0]
-    names = [nodes[ni]["name"].replace("mixamorig:", "") for ni in skin["joints"]]
-    profile = "male" if "Pelvis" in names and "L_Thigh" in names else "female"
-    print("profil :", profile)
-    raw_all = {nm: glob(ni)[:3, 3] for nm, ni in zip(names, skin["joints"])}
-    if profile == "female":
-        raw_pos = dict(raw_all)
-        raw_pos["Root"] = raw_pos.get("Root", raw_pos["Hips"])
-        # Ancien indice de joint -> nouvel indice (Root est fusionné dans Hips).
-        remap = np.zeros(len(names), dtype=np.int64)
-        for k, name in enumerate(names):
-            remap[k] = BONES.index("Hips" if name == "Root" else name)
-    else:
-        raw_pos = {tgt: raw_all[src] for src, tgt in MALE_MAP.items()
-                   if src in raw_all and src not in ("Root", "Hip", "Waist")
-                   and ("Twist" not in src or src == "NeckTwist01")}
-        raw_pos["Spine1"] = (raw_pos["Spine"] + raw_pos["Spine2"]) / 2.0
-        remap = np.zeros(len(names), dtype=np.int64)
-        for k, name in enumerate(names):
-            remap[k] = BONES.index(MALE_MAP[name])
+    raw_pos = {}
+    old_index = {}
+    for k, ni in enumerate(skin["joints"]):
+        name = nodes[ni]["name"].replace("mixamorig:", "")
+        old_index[name] = k
+        raw_pos[name] = glob(ni)[:3, 3]
+    raw_pos["Root"] = raw_pos.get("Root", raw_pos["Hips"])
+    # Ancien indice de joint -> nouvel indice (Root est fusionné dans Hips).
+    remap = np.zeros(len(skin["joints"]), dtype=np.int64)
+    for name, k in old_index.items():
+        remap[k] = BONES.index("Hips" if name == "Root" else name)
 
     P = to_game(P)
     N = np.stack([-N[:, 2], N[:, 1], N[:, 0]], 1)
@@ -255,7 +222,7 @@ def main(src, dst):
     J2 = remap[J]
     soup = Soup(P, N, J2, W)
     # Découpe
-    regions = build_regions(soup, [tuple(t) for t in I], CUTS[profile])
+    regions = build_regions(soup, [tuple(t) for t in I])
 
     # Sommets finaux par surface
     attrs = {"POSITION": [], "NORMAL": [], "JOINTS_0": [], "WEIGHTS_0": [], "TEXCOORD_0": []}

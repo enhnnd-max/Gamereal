@@ -81,13 +81,7 @@ func _process(delta: float) -> void:
 
 ## Change l'apparence ; `animate` déclenche le petit rebond.
 func set_appearance(app: Dictionary, animate: bool = true) -> void:
-	var old_gender := int(appearance.get("gender", 0))
 	appearance = app
-	if model != null and old_gender != int(app.get("gender", 0)):
-		model.queue_free()
-		model = CharacterModel.create(appearance)
-		_pivot.add_child(model)
-		return
 	if model != null:
 		model.apply(app)
 		if animate:

@@ -10,18 +10,12 @@ signal swing_finished
 ## tourner un os autour de X / Y / Z fait tourner autour de l'axe X / Y / Z du personnage.
 ## Visage (yeux, sourcils, nez, bouche, joues, lunettes) et cheveux sont construits en code
 ## et accrochés à l'os de la tête, donc ils suivent la tête quand le buste tourne.
-## Le modèle homme (player_male_rigged.glb) est préparé par le même script, avec le même squelette.
+## Le même modèle sert pour les femmes et les hommes : coiffures, barbes, sourcils, haut... font la différence.
 ## Il regarde vers +Z, les pieds sont à y = 0, taille 1,2 m. Animations : respiration,
 ## clignement des yeux, marche / course, ramassage, coups d'outil, petit rebond (bounce()).
 
 const FULL_SPEED := 3.4 # vitesse (m/s) quand walk_amount vaut 1
 const BASE_SCENE := "res://assets/models/player_rigged.glb"
-const MALE_SCENE := "res://assets/models/player_male_rigged.glb"
-## Tête du modèle homme : crâne plus petit que celui du modèle femme (il va de y = 0,995 à 1,20,
-## largeur ±0,09, profondeur 0,08). Le visage et les cheveux sont dessinés pour la tête femme ;
-## on les rapetisse donc avec la tête, en gardant le menton et le sommet du crâne au bon endroit.
-const MALE_HEAD_CENTER := Vector3(0.0, 1.089, 0.0)
-const MALE_HEAD_SCALE := Vector3(0.85, 0.82, 0.82)
 ## Ordre des surfaces dans le GLB (repli si les noms de matériaux ne sont pas conservés à l'import).
 const SURFACE_ORDER := ["Skin", "Top", "SleeveShort", "SleeveLong", "Pants", "Shoes"]
 const BONE_NAMES := ["Hips", "Spine", "Spine1", "Spine2", "Neck", "Head",
@@ -86,7 +80,6 @@ var _frame_mat: StandardMaterial3D
 var _lens_clear_mat: StandardMaterial3D
 var _lens_dark_mat: StandardMaterial3D
 var _lens_tint_mat: StandardMaterial3D
-var _is_male := false
 
 var _body_root: Node3D
 var _rig_instance: Node3D
@@ -95,8 +88,8 @@ var _bone_ids: Dictionary = {}
 var _bone_rest_pos: Dictionary = {}
 var _lateral := {"Left": 1.0, "Right": -1.0} # côté (signe de x) de chaque bras dans le repère du personnage
 var _sleeve_long_surfaces: Array = []         # [MeshInstance3D, indice de surface]
+var _sleeve_short_surfaces: Array = []        # idem (manches courtes : cachées par le débardeur)
 var _head_offset := Vector3.ZERO
-var _head_center := HEAD_CENTER
 var _upper: Node3D     # pilote : torsion du buste (rotation.y)
 var _head: Node3D      # accroché à l'os de la tête ; origine = centre du crâne
 var _hair_root: Node3D
@@ -105,6 +98,7 @@ var _brows_root: Node3D
 var _mouth_root: Node3D
 var _cheeks_root: Node3D
 var _glasses_root: Node3D
+var _beard_root: Node3D
 var _nose_pivot: Node3D
 var _eye_scale := 1.0
 # Pilotes d'animation (jamais dans l'arbre de rendu) : leurs rotations sont recopiées sur les os.
@@ -139,7 +133,6 @@ var _swing_tween: Tween
 
 static func create(app: Dictionary) -> CharacterModel:
 	var m := CharacterModel.new()
-	m._is_male = int(app.get("gender", 0)) == 1
 	m._build()
 	m.apply(app)
 	return m
@@ -168,6 +161,7 @@ func apply(app: Dictionary) -> void:
 	_build_mouth(int(a["mouth_style"]))
 	_build_cheeks(int(a["cheek_style"]))
 	_build_glasses(int(a["glasses_style"]))
+	_build_beard(int(a["beard_style"]))
 	_apply_nose(int(a["nose_style"]))
 	_apply_top(int(a["top_style"]))
 
@@ -508,7 +502,7 @@ func _build() -> void:
 	_arm_r = Node3D.new()
 	_body_root.add_child(_arm_r)
 
-	var scene_path := MALE_SCENE if _is_male else BASE_SCENE
+	var scene_path := BASE_SCENE
 	var packed := load(scene_path) as PackedScene
 	if packed != null:
 		_rig_instance = packed.instantiate() as Node3D
@@ -525,9 +519,6 @@ func _build() -> void:
 	# Têtes et mains : repères attachés aux os.
 	_head = Node3D.new()
 	_head.name = "Head"
-	if _is_male:
-		_head_center = MALE_HEAD_CENTER
-		_head.scale = MALE_HEAD_SCALE
 	if _skeleton != null:
 		for bone_name in BONE_NAMES:
 			var id := _skeleton.find_bone(bone_name)
@@ -546,7 +537,7 @@ func _build() -> void:
 		var head_id := int(_bone_ids.get("Head", -1))
 		var head_att := _bone_attachment("Head", "HeadAttachment")
 		if head_att != null and head_id >= 0:
-			_head_offset = _head_center - _skeleton.get_bone_global_rest(head_id).origin
+			_head_offset = HEAD_CENTER - _skeleton.get_bone_global_rest(head_id).origin
 			head_att.add_child(_head)
 		var hand_att := _bone_attachment("RightHand", "RightHandAttachment")
 		_grip_r = Node3D.new()
@@ -559,7 +550,7 @@ func _build() -> void:
 			_grip_r.basis = Basis(Vector3.BACK, -rest_phi)
 			hand_att.add_child(_grip_r)
 	if _head.get_parent() == null:
-		_head_offset = _head_center
+		_head_offset = HEAD_CENTER
 		_body_root.add_child(_head)
 	if _grip_r == null:
 		_grip_r = Node3D.new()
@@ -579,6 +570,8 @@ func _build() -> void:
 	_head.add_child(_brows_root)
 	_glasses_root = Node3D.new()
 	_head.add_child(_glasses_root)
+	_beard_root = Node3D.new()
+	_head.add_child(_beard_root)
 	_eyes_root = Node3D.new()
 	_head.add_child(_eyes_root)
 	_hair_root = Node3D.new()
@@ -613,8 +606,11 @@ func _paint_surfaces() -> void:
 			if kind == "" and s < SURFACE_ORDER.size():
 				kind = SURFACE_ORDER[s]
 			match kind:
-				"Top", "SleeveShort":
+				"Top":
 					mi.set_surface_override_material(s, _top_mat)
+				"SleeveShort":
+					mi.set_surface_override_material(s, _top_mat)
+					_sleeve_short_surfaces.append([mi, s])
 				"SleeveLong":
 					mi.set_surface_override_material(s, _skin_mat)
 					_sleeve_long_surfaces.append([mi, s])
@@ -661,7 +657,7 @@ func _build_hair(style: int) -> void:
 	cap.rings = 16
 	var cap_node := _add(_hair_root, cap, _hair_mat, Vector3(0, 0.01, 0))
 	cap_node.rotation_degrees = Vector3(-25, 0, 0)
-	if style != 4:
+	if style != 4 and style != 5 and style != 7: # ni frange pour : bouclé, ras, hérissé
 		_add(_hair_root, _sphere(0.12), _hair_mat, Vector3(0, 0.14, 0.27), Vector3(1.2, 0.45, 0.55)) # frange
 	match style:
 		1: # Mi-long
@@ -682,6 +678,70 @@ func _build_hair(style: int) -> void:
 			for d in dirs:
 				var dir: Vector3 = d
 				_add(_hair_root, _sphere(0.10), _hair_mat, dir.normalized() * 0.34 + Vector3(0, 0.01, 0))
+		5: # Ras : seulement la calotte, sans frange
+			pass
+		6: # Coiffé : mèche relevée sur le front
+			var quiff := _add(_hair_root, _sphere(0.15), _hair_mat, Vector3(0, 0.26, 0.17), Vector3(1.15, 0.55, 1.3))
+			quiff.rotation_degrees = Vector3(-15, 0, 0)
+		7: # Hérissé : petits piquants tout autour de la calotte
+			var spikes := [
+				Vector3(0, 1, 0), Vector3(0.5, 0.85, 0.1), Vector3(-0.5, 0.85, 0.1),
+				Vector3(0.9, 0.45, 0.0), Vector3(-0.9, 0.45, 0.0),
+				Vector3(0, 0.8, 0.55), Vector3(0.5, 0.7, 0.5), Vector3(-0.5, 0.7, 0.5),
+				Vector3(0, 0.8, -0.55), Vector3(0.6, 0.6, -0.5), Vector3(-0.6, 0.6, -0.5),
+			]
+			for sp in spikes:
+				var dir: Vector3 = (sp as Vector3).normalized()
+				var cone := CylinderMesh.new()
+				cone.top_radius = 0.0
+				cone.bottom_radius = 0.075
+				cone.height = 0.2
+				cone.radial_segments = 12
+				var spike := _add(_hair_root, cone, _hair_mat, dir * 0.38 + Vector3(0, 0.01, 0))
+				spike.quaternion = Quaternion(Vector3.UP, dir)
+		8: # Sur le côté : grosse mèche rabattue vers la gauche
+			var sweep := _add(_hair_root, _sphere(0.16), _hair_mat, Vector3(0.12, 0.2, 0.2), Vector3(1.5, 0.6, 0.9))
+			sweep.rotation_degrees = Vector3(0, 0, -18)
+		9: # Queue de cheval : attachée haut derrière la tête
+			var tail := _add(_hair_root, _capsule(0.08, 0.5), _hair_mat, Vector3(0, -0.12, -0.4))
+			tail.rotation_degrees = Vector3(15, 0, 0)
+			_add(_hair_root, _sphere(0.06), _hair_mat, Vector3(0, 0.11, -0.33))
+		10: # Long : tombe dans le dos, avec deux mèches devant les oreilles
+			_add(_hair_root, _sphere(0.22), _hair_mat, Vector3(0, -0.38, -0.22), Vector3(1.1, 1.55, 0.6))
+			for i in 2:
+				var side := -1.0 if i == 0 else 1.0
+				_add(_hair_root, _sphere(0.12), _hair_mat, Vector3(side * 0.3, -0.2, -0.05), Vector3(0.5, 1.6, 0.8))
+
+
+## Moustache, bouc, barbe : de petites ellipsoïdes posées sur le menton / la mâchoire, dans la
+## couleur des cheveux. Chaque touffe suit la profondeur et la courbure du visage.
+func _build_beard(style: int) -> void:
+	_clear(_beard_root)
+	if style <= 0:
+		return
+	var tufts: Array = [] # [x, y, rayon, échelle x, échelle y]
+	if style == 1 or style == 3: # moustache (au-dessus de la bouche)
+		for side in [-1.0, 1.0]:
+			tufts.append([side * 0.017, 1.018, 0.013, 1.5, 0.7])
+	if style == 2: # bouc : petit toupet sous la lèvre
+		tufts.append([0.0, 0.972, 0.016, 1.1, 1.3])
+		tufts.append([0.0, 0.955, 0.013, 1.0, 1.0])
+	if style == 3: # barbe : menton, mâchoire et pattes
+		tufts.append([0.0, 0.962, 0.024, 1.4, 0.95])
+		for side in [-1.0, 1.0]:
+			tufts.append([side * 0.03, 0.968, 0.02, 1.2, 1.0])
+			tufts.append([side * 0.055, 0.985, 0.02, 1.0, 1.1])
+			tufts.append([side * 0.075, 1.0, 0.02, 0.8, 1.3])
+			tufts.append([side * 0.088, 1.022, 0.017, 0.7, 1.4])
+			tufts.append([side * 0.096, 1.045, 0.014, 0.6, 1.2])
+	for t in tufts:
+		var x: float = t[0]
+		var y: float = t[1]
+		var r: float = t[2]
+		var tuft := _add(_beard_root, _sphere(r), _hair_mat,
+				Vector3(x, y - HEAD_CENTER.y, _face_z(x, y) + 0.003 - HEAD_CENTER.z),
+				Vector3(float(t[3]), float(t[4]), 0.55))
+		tuft.rotation.y = _face_yaw(x)
 
 
 func _build_eyes(style: int) -> void:
@@ -878,8 +938,13 @@ func _apply_nose(style: int) -> void:
 
 
 func _apply_top(style: int) -> void:
-	style = clampi(style, 0, 1)
-	# T-shirt : manches courtes ; pull : manches longues (même couleur que le haut).
+	style = clampi(style, 0, 2)
+	# T-shirt : manches courtes ; pull : manches longues ; débardeur : bras nus.
+	# Les manches sont de la couleur du haut, ou de la peau quand elles « n'existent pas ».
+	for entry in _sleeve_short_surfaces:
+		var mi := entry[0] as MeshInstance3D
+		if is_instance_valid(mi):
+			mi.set_surface_override_material(int(entry[1]), _skin_mat if style == 2 else _top_mat)
 	for entry in _sleeve_long_surfaces:
 		var mi := entry[0] as MeshInstance3D
 		if is_instance_valid(mi):

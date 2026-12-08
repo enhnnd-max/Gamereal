@@ -611,8 +611,8 @@ export class CharacterModel extends THREE.Group {
     const swingB = lerp(0.6, 1.0, run) * move;
     const spread = 0.06 + (0.05 + 0.14 * run) * move;
     const idle = (1 - move) * 0.035;
-    const lag = Math.sin(phi - 0.4); // les bras suivent les jambes avec un léger retard : plus naturel
-    const armX = (sign) => sign * lag * swingB + 0.25 * run * move + Math.sin(this._time * 1.3 + (sign > 0 ? 0 : 1.2)) * idle;
+    const lag = Math.sin(phi - 0.4); // les bras suivent la jambe opposée avec un léger retard
+    const armX = (sign) => -sign * lag * swingB + 0.25 * run * move + Math.sin(this._time * 1.3 + (sign > 0 ? 0 : 1.2)) * idle;
     const elbow = (x) => -(0.12 + 0.22 * move + 0.55 * run * move) - Math.max(0, -x) * 0.65;
     const xl = armX(1);
     const xr = armX(-1);
@@ -661,18 +661,22 @@ export class CharacterModel extends THREE.Group {
     const crouch = pose.crouch;
     const lean = pose.lean + 0.22 * crouch;
 
-    // --- Jambes : balancier + genou ; le bassin descend pour que le pied d'appui reste au sol ---
+    // --- Jambes : balancier + genou ; le bassin accompagne l'appui ---
     const A = lerp(0.46, 0.7, run) * move;
     const K = lerp(0.78, 1.3, run) * move;
     const sstep = (e0, e1, x) => { const t = clamp((x - e0) / (e1 - e0), 0, 1); return t * t * (3 - 2 * t); };
     const legPose = (ph, front) => {
       const sp = Math.sin(ph);
       const swing = sstep(0, 1, Math.cos(ph)); // jambe en l'air : le genou se plie en douceur, sans à-coup
-      const thigh = -A * (sp + 0.08 * Math.cos(2 * ph) * 0) - 0.6 * crouch - pose.step * front - 0.05 * move * swing;
-      const load = 0.12 * move * sstep(0, 1, -Math.cos(ph)) * sstep(-0.2, 0.6, sp); // petit amorti à l'appui
-      const kneeBend = K * swing * swing * (3 - 2 * swing) * 0.6 + K * swing * 0.4 + load + 0.04 * move + 1.2 * crouch + pose.step * 0.3 * Math.max(0, front);
-      // pied : talon d'abord (pointe relevée), à plat, puis déroulé jusqu'à la pointe au moment de pousser
-      const footAbs = (-0.28 * sstep(0.35, 1, sp) + 0.6 * sstep(0.4, 1, -sp)) * move;
+      const contact = sstep(0, 1, -Math.cos(ph));
+      const push = sstep(0.25, 1, -sp);
+      const thigh = -A * sp - 0.6 * crouch - pose.step * front - 0.05 * move * swing;
+      const load = 0.10 * move * contact * sstep(-0.2, 0.6, sp); // genou souple au moment de l'appui
+      const kneeBend = K * (0.58 * swing * swing * (3 - 2 * swing) + 0.42 * swing) + load + 0.04 * move + 1.2 * crouch + pose.step * 0.3 * Math.max(0, front);
+      // Talon d'abord, pied à plat, puis poussée par la pointe.
+      const heel = 0.22 * sstep(0.0, 0.35, sp);
+      const toe = 0.44 * push;
+      const footAbs = (heel - toe) * move;
       return { thigh, kneeBend, foot: footAbs - (thigh + kneeBend) * (crouch > 0 ? 0.8 : 0) };
     };
     this._legL.pose = legPose(phi, 1);
@@ -708,7 +712,9 @@ export class CharacterModel extends THREE.Group {
       set(`${side}Leg`, quat(AXIS_X, kneeBend));
       set(`${side}Foot`, quat(AXIS_X, foot));
     }
-    set('Hips', new THREE.Quaternion().setFromEuler(new THREE.Euler(0, sn * lerp(0.07, 0.12, run) * move, -sn * 0.045 * move, 'YXZ')));
+    const hipRoll = -sn * lerp(0.045, 0.075, run) * move;
+    const hipYaw = sn * lerp(0.07, 0.12, run) * move;
+    set('Hips', new THREE.Quaternion().setFromEuler(new THREE.Euler(0, hipYaw, hipRoll, 'YXZ')));
     const breath = this._breath * 0.012;
     const sway = sn * lerp(0.05, 0.035, run) * move;
     const twist = pose.twist;

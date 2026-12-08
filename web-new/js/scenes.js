@@ -11,6 +11,10 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
 
 export function register(name, factory) { registry[name] = factory; }
+export const has = (name) => name in registry;
+
+// Touche Échap sur ordinateur : action du retour de l'écran courant.
+window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !busy && current && current.onBack) current.onBack(); });
 
 /** Crée la base d'un écran : fond uni + zone de contenu avec marges de zone sûre. */
 export function createScreen(bgColor = C.BG) {

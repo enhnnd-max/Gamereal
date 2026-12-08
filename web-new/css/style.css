@@ -46,3 +46,9 @@ body{font-family:"Nunito",system-ui,sans-serif;font-weight:600;font-size:40px;co
 .pill{border-radius:999px}
 
 #rotate{display:none;position:fixed;inset:0;z-index:1000;background:var(--dark-bg);color:#F3EBDD;align-items:center;justify-content:center;text-align:center;font-family:"Fredoka",sans-serif;font-weight:600;font-size:26px;line-height:1.4}
+
+/* Cartes et emplacements : même animation tactile que les boutons. */
+.press{cursor:pointer;transition:transform .22s cubic-bezier(.34,1.56,.64,1),filter .1s}
+.press:hover{filter:brightness(1.03)}
+.press:active{transform:scale(.95);transition:transform .08s ease-out}
+.card-head{display:flex;align-items:center;margin-bottom:30px}

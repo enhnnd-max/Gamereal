@@ -73,7 +73,7 @@ function candyBase(btn, color, lip) {
 }
 
 export function makeIconButton(text, iconKind, color, lip, w, h, fontSize = 44) {
-  const b = el('button', 'candy pill', { width: w + 'px', height: h + 'px', borderRadius: h / 2 + 'px' });
+  const b = el('button', 'candy pill', { minWidth: w + 'px', height: h + 'px', borderRadius: h / 2 + 'px', padding: '0 30px', whiteSpace: 'nowrap' });
   candyBase(b, color, lip);
   if (iconKind) b.appendChild(icon(iconKind, fontSize * 0.95, C.TEXT, color));
   b.appendChild(label(text, fontSize, C.TEXT, 'display-spaced'));
@@ -96,4 +96,122 @@ export function makeTitlePill(text) {
   });
   p.appendChild(label(text, 54, C.TEXT, 'display-spaced'));
   return p;
+}
+
+// ---- Cartes, sections, séparateurs, cadre en tirets, curseur (étape 2) ----
+
+/** Fond à petits points décalés (style carnet), comme dot_pattern.gd. */
+function dotPattern(color = C.DOT) {
+  const d = el('div', '', { position: 'absolute', left: '44px', top: '34px', right: '44px', bottom: '44px', pointerEvents: 'none' });
+  // Premier point à 34 px du bord de la zone ; points décalés d'une demi-case une ligne sur deux.
+  const inner = el('div', '', { position: 'absolute', left: '10px', top: '10px', right: '17px', bottom: '17px', overflow: 'hidden' });
+  const svg = `<svg xmlns='http://www.w3.org/2000/svg' width='48' height='48'><circle cx='12' cy='12' r='5' fill='${color}'/><circle cx='36' cy='36' r='5' fill='${color}'/></svg>`;
+  inner.style.backgroundImage = `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
+  inner.style.backgroundSize = '48px 48px';
+  d.appendChild(inner);
+  return d;
+}
+
+/** Grande carte crème à pois. Ajoute ensuite le contenu comme enfant. */
+export function makeCard(minWidth = 1400) {
+  const card = el('div', 'vbox', {
+    position: 'relative', minWidth: minWidth + 'px', background: C.CARD, border: '6px solid rgba(255,255,255,.95)',
+    borderRadius: '64px', boxShadow: `0 10px 0 1px ${C.CREAM_LIP}`, padding: '34px 44px 44px', flex: 'none',
+  });
+  card.appendChild(dotPattern());
+  return card;
+}
+
+/** Ajoute au contenu d'une carte (au-dessus des points). */
+export function cardAdd(card, child) {
+  child.style.position = child.style.position || 'relative';
+  card.appendChild(child);
+  return child;
+}
+
+/** Carte blanche de section avec titre vert ; renvoie le conteneur interne. */
+export function addSection(parent, title, minHeight = 0) {
+  const panel = el('div', 'vbox', {
+    position: 'relative', background: C.SECTION, borderRadius: '44px', boxShadow: `0 6px 0 1px ${C.BEIGE}`,
+    padding: '30px 44px 34px', minHeight: minHeight ? minHeight + 'px' : '', gap: '16px',
+  });
+  parent.appendChild(panel);
+  if (title) panel.appendChild(label(title, 32, C.GREEN, 'body-spaced'));
+  return panel;
+}
+
+/** Séparateur en pointillés. */
+export function dottedLine(color = '#E2D5B8') {
+  const svg = `<svg xmlns='http://www.w3.org/2000/svg' width='13' height='6'><circle cx='3' cy='3' r='2.5' fill='${color}'/></svg>`;
+  return el('div', '', {
+    height: '6px', flex: 'none', backgroundImage: `url("data:image/svg+xml,${encodeURIComponent(svg)}")`, backgroundRepeat: 'repeat-x',
+  });
+}
+
+/** Contour arrondi en tirets (à placer dans un parent `position:relative`). */
+export function dashedBorder(radius = 44, color = C.DASH, dash = 28, gap = 20, w = 5) {
+  const d = el('div', '', { position: 'absolute', inset: '0', pointerEvents: 'none' });
+  const h = w / 2;
+  d.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%" style="display:block;overflow:visible">` +
+    `<rect x="${h}" y="${h}" width="calc(100% - ${w}px)" height="calc(100% - ${w}px)" rx="${radius}" ry="${radius}" fill="none" ` +
+    `stroke="${color}" stroke-width="${w}" stroke-dasharray="${dash} ${gap}" stroke-linecap="butt"/></svg>`;
+  return d;
+}
+
+/** Bouton « carte » qui rétrécit au toucher (pour les emplacements, etc.). */
+export function pressable(node) {
+  node.classList.add('press');
+  node.addEventListener('click', () => audio.playClick());
+  return node;
+}
+
+/** Fenêtre de confirmation : fond sombre + carte. Renvoie {overlay, card, close}. */
+export function openModal(parent, minWidth = 900) {
+  const overlay = el('div', '', {
+    position: 'absolute', inset: '0', background: 'rgba(90,63,43,.35)', display: 'flex', alignItems: 'center',
+    justifyContent: 'center', zIndex: 50,
+  });
+  const card = makeCard(minWidth);
+  overlay.appendChild(card);
+  parent.appendChild(overlay);
+  return { overlay, card, close: () => overlay.remove() };
+}
+
+/**
+ * Curseur 0..100 (port de l'HSlider du thème Godot) : piste beige, remplissage vert, pastille jaune.
+ * onInput(value) en direct ; onRelease() au relâchement.
+ */
+export function makeSlider(value, onInput, onRelease) {
+  const KNOB = 64;
+  const wrap = el('div', '', { position: 'relative', height: '76px', width: '100%', cursor: 'pointer', touchAction: 'none' });
+  const track = el('div', '', { position: 'absolute', left: 0, right: 0, top: '26px', height: '24px', borderRadius: '12px', background: C.BEIGE });
+  const fill = el('div', '', { position: 'absolute', left: 0, top: '26px', height: '24px', borderRadius: '12px', background: C.GREEN_FILL });
+  const knob = el('div', '', {
+    position: 'absolute', top: '6px', width: KNOB + 'px', height: KNOB + 'px', borderRadius: '50%', background: C.YELLOW,
+    border: '7px solid #fff', boxShadow: '0 1px 2px rgba(90,63,43,.18)',
+  });
+  wrap.append(track, fill, knob);
+  let v = value;
+  const render = () => {
+    const w = wrap.clientWidth;
+    const x = (w - KNOB) * (v / 100);
+    knob.style.left = x + 'px';
+    fill.style.width = x + KNOB / 2 + 'px';
+  };
+  const setFrom = (clientX) => {
+    const r = wrap.getBoundingClientRect();
+    const scale = r.width / wrap.offsetWidth || 1;
+    const px = (clientX - r.left) / scale - KNOB / 2;
+    const nv = Math.round(Math.min(1, Math.max(0, px / (wrap.offsetWidth - KNOB))) * 100);
+    if (nv !== v) { v = nv; render(); onInput(v); }
+  };
+  let drag = false;
+  wrap.addEventListener('pointerdown', (e) => { drag = true; wrap.setPointerCapture(e.pointerId); setFrom(e.clientX); });
+  wrap.addEventListener('pointermove', (e) => { if (drag) setFrom(e.clientX); });
+  const end = () => { if (drag) { drag = false; onRelease && onRelease(); } };
+  wrap.addEventListener('pointerup', end);
+  wrap.addEventListener('pointercancel', end);
+  requestAnimationFrame(render);
+  new ResizeObserver(render).observe(wrap);
+  return wrap;
 }

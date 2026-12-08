@@ -1,5 +1,5 @@
 // Écran de chargement : la barre suit le chargement réel (polices et sons), sans jamais le dépasser.
-import { createScreen, goto } from '../scenes.js';
+import { createScreen, goto, has } from '../scenes.js';
 import { C, el, label, icon } from '../ui.js';
 import { audio } from '../audio.js';
 
@@ -58,7 +58,8 @@ export function loadingScreen() {
     percent.textContent = Math.round(shown * 100) + ' %';
     if (!finished && done === tasks.length && shown >= 0.999) {
       finished = true;
-      setTimeout(() => goto('main_menu', C.DARK_BG), 250);
+      const dbg = new URLSearchParams(location.search).get('screen'); // pour tester un écran directement
+      setTimeout(() => goto(dbg && has(dbg) ? dbg : 'main_menu', C.DARK_BG), 250);
     }
     requestAnimationFrame(tick);
   };

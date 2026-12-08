@@ -4,6 +4,10 @@ import { settings } from './settings.js';
 import { loadingScreen } from './screens/loading.js';
 import { mainMenu } from './screens/main_menu.js';
 import { soonScreen } from './screens/soon.js';
+import { playMenu } from './screens/play_menu.js';
+import { optionsMenu } from './screens/options_menu.js';
+import { creditsMenu } from './screens/credits_menu.js';
+import { landListing } from './screens/land_listing.js';
 
 // Mise à l'échelle de la scène 1920x1080 (la plus petite des deux échelles, comme « expand » dans Godot).
 function fit() {
@@ -24,8 +28,12 @@ window.addEventListener('pagehide', () => settings.save());
 
 register('loading', loadingScreen);
 register('main_menu', mainMenu);
-register('play_menu', soonScreen('JOUER'));
-register('options_menu', soonScreen('OPTIONS'));
-register('credits_menu', soonScreen('CRÉDITS'));
+register('play_menu', playMenu);
+register('options_menu', optionsMenu);
+register('credits_menu', creditsMenu);
+register('land_listing', landListing);
+// Écrans des prochaines étapes (provisoires).
+register('character_creation', soonScreen('PERSONNAGE', 'play_menu'));
+register('game', soonScreen('JEU'));
 
 start('loading');

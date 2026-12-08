@@ -35,6 +35,13 @@ const seg = (a, b, color, w, op = 1, cap = 'round') =>
   `<line x1="${X(a[0])}" y1="${X(a[1])}" x2="${X(b[0])}" y2="${X(b[1])}" stroke="${color}" stroke-opacity="${op}" stroke-width="${w * 100}" stroke-linecap="${cap}"/>`;
 const dot = (p, r, color) => `<circle cx="${X(p[0])}" cy="${X(p[1])}" r="${r * 100}" fill="${color}"/>`;
 
+const INK = '#5A3F2B';
+const WOOD = '#C08A55';
+const STEEL = '#D9E2E8';
+const STEEL_D = '#7C8C98';
+/** Manche de bois contouré. */
+const handle = (a, b) => seg(a, b, INK, 0.15) + seg(a, b, WOOD, 0.09) + seg(a, b, '#E2B27E', 0.025, 0.9);
+
 const ICONS = {
   play: (color) => {
     const pts = P([[-0.26, -0.36], [0.4, 0], [-0.26, 0.36]]);
@@ -81,12 +88,6 @@ const ICONS = {
     const pk = [[-0.34, -0.2], [0, -0.4], [0.34, -0.2], [0.34, 0.28], [0, 0.42], [-0.34, 0.28]];
     return fillPoly(pk, color) + polyline([pk[0], pk[1], pk[2]], 'rgba(255,255,255,.58)', 0.045) + seg([0, -0.39], [0, 0.4], '#fff', 0.045, 0.58);
   },
-  hammer: (color, _h, accent = ACCENT) => {
-    const r = rot(0.5);
-    const head = [[-0.3, -0.46], [0.3, -0.46], [0.3, -0.2], [-0.3, -0.2]].map(r);
-    return seg(r([0, 0.44]), r([0, -0.2]), color, 0.1) + fillPoly(head, accent) + closed(head, color, 0.045) +
-      seg(r([-0.22, -0.4]), r([0.1, -0.4]), '#fff', 0.035, 0.9);
-  },
   seeds: (color) => {
     const sack = [[-0.3, 0.38], [-0.36, 0.1], [-0.18, -0.1], [0.18, -0.1], [0.36, 0.1], [0.3, 0.38]];
     return fillPoly(sack, '#E3C68E') + closed(sack, color, 0.045) + seg([-0.16, -0.1], [0.16, -0.1], color, 0.06) +
@@ -96,49 +97,48 @@ const ICONS = {
     const r = rot(-0.5);
     const a = r([-0.34, 0]);
     const b = r([0.3, 0]);
-    return seg(a, b, '#A9764B', 0.3, 1, 'butt') + dot(a, 0.15, '#A9764B') + dot(b, 0.15, '#E9C79A') +
-      `<circle cx="${X(b[0])}" cy="${X(b[1])}" r="8" fill="none" stroke="#A9764B" stroke-width="3"/>`;
+    return seg(a, b, INK, 0.36, 1, 'butt') + dot(a, 0.18, INK) + dot(b, 0.18, INK) + seg(a, b, '#B5824F', 0.3, 1, 'butt') +
+      dot(a, 0.15, '#B5824F') + dot(b, 0.15, '#EBCB9C') + `<circle cx="${X(b[0])}" cy="${X(b[1])}" r="8" fill="none" stroke="#B5824F" stroke-width="3"/>` +
+      `<circle cx="${X(b[0])}" cy="${X(b[1])}" r="3" fill="#B5824F"/>`;
   },
-  stone: (color) => {
-    const rock = [[-0.38, 0.22], [-0.3, -0.12], [-0.06, -0.3], [0.24, -0.2], [0.4, 0.06], [0.3, 0.28]];
-    return fillPoly(rock, '#A7A39B') + closed(rock, color, 0.045) + seg([-0.08, -0.22], [0.06, 0], '#fff', 0.04, 0.7);
+  stone: () => {
+    const rock = [[-0.4, 0.24], [-0.32, -0.12], [-0.06, -0.32], [0.26, -0.22], [0.42, 0.06], [0.32, 0.3]];
+    return fillPoly(rock, '#B3AEA5') + closed(rock, INK, 0.05) + fillPoly([[-0.32, -0.12], [-0.06, -0.32], [0.05, -0.05], [-0.2, 0.02]], '#D2CEC6') +
+      seg([0.1, 0.12], [0.26, 0.2], '#8E8A82', 0.05, 0.8);
   },
   fiber: () => {
     let out = '';
-    for (let i = 0; i < 5; i++) { const x = -0.24 + i * 0.12; out += seg([x * 0.5, 0.34], [x * 1.5, -0.36 + Math.abs(i - 2) * 0.06], '#6FA83B', 0.08); }
-    return out;
+    for (let i = 0; i < 5; i++) { const x = -0.24 + i * 0.12; out += seg([x * 0.5, 0.36], [x * 1.5, -0.36 + Math.abs(i - 2) * 0.06], INK, 0.13) + seg([x * 0.5, 0.36], [x * 1.5, -0.36 + Math.abs(i - 2) * 0.06], i % 2 ? '#86BC40' : '#6FA83B', 0.08); }
+    return out + seg([-0.2, 0.3], [0.2, 0.3], '#C9A25E', 0.07);
   },
-  axe: (color, _h, accent = ACCENT) => {
-    const r = rot(0.45);
-    const head = [[0.04, -0.42], [0.24, -0.46], [0.36, -0.4], [0.31, -0.24], [0.36, -0.08], [0.24, -0.02], [0.04, -0.07]].map(r);
-    return seg(r([0, 0.42]), r([0, -0.36]), color, 0.1) + fillPoly(head, accent) + closed(head, color, 0.045) +
-      seg(r([0.33, -0.36]), r([0.33, -0.12]), '#fff', 0.035, 0.9);
+  axe: () => {
+    const r = rot(0.5);
+    const head = [[0.03, -0.4], [0.2, -0.47], [0.4, -0.38], [0.34, -0.22], [0.4, -0.06], [0.2, -0.0], [0.03, -0.08]].map(r);
+    return handle(r([0, 0.44]), r([0, -0.34])) + fillPoly(head, STEEL) + closed(head, INK, 0.05) +
+      seg(r([0.33, -0.36]), r([0.33, -0.1]), '#fff', 0.04, 0.95) + seg(r([0.08, -0.34]), r([0.08, -0.14]), STEEL_D, 0.03, 0.6);
   },
-  pickaxe: (color, _h, accent = ACCENT) => {
-    const r = rot(0.45);
+  pickaxe: () => {
+    const r = rot(0.4);
     const arc = [];
-    for (let i = 0; i < 15; i++) { const a = -2.65 + (2.16 * i) / 14; arc.push(r([Math.cos(a) * 0.44, Math.sin(a) * 0.44 + 0.12])); }
-    const ends = [arc[0], arc[arc.length - 1]];
-    return seg(r([0, 0.44]), r([0, -0.32]), color, 0.1) + polyline(arc, color, 0.17) + polyline(arc, accent, 0.09) +
-      ends.map((p) => dot(p, 0.085, color) + dot(p, 0.045, accent)).join('');
+    for (let i = 0; i < 15; i++) { const a = -2.7 + (2.24 * i) / 14; arc.push(r([Math.cos(a) * 0.46, Math.sin(a) * 0.4 - 0.12])); }
+    return handle(r([0, 0.44]), r([0, -0.3])) + polyline(arc, INK, 0.17) + polyline(arc, STEEL, 0.1) +
+      polyline(arc.slice(3, 9), '#fff', 0.025);
   },
-  shovel: (color, _h, accent = ACCENT) => {
+  shovel: () => {
     const r = rot(0.35);
-    const blade = [[-0.17, 0.04], [0.17, 0.04], [0.19, 0.24], [0, 0.47], [-0.19, 0.24]].map(r);
-    return seg(r([0, -0.3]), r([0, 0.08]), color, 0.1) + seg(r([-0.13, -0.34]), r([0.13, -0.34]), color, 0.09) +
-      fillPoly(blade, accent) + closed(blade, color, 0.045) + seg(r([-0.09, 0.11]), r([-0.09, 0.26]), '#fff', 0.035, 0.9);
+    const blade = [[-0.17, 0.0], [0.17, 0.0], [0.2, 0.22], [0, 0.48], [-0.2, 0.22]].map(r);
+    return handle(r([0, -0.36]), r([0, 0.04])) + seg(r([-0.13, -0.38]), r([0.13, -0.38]), INK, 0.12) + seg(r([-0.13, -0.38]), r([0.13, -0.38]), WOOD, 0.07) +
+      fillPoly(blade, STEEL) + closed(blade, INK, 0.05) + seg(r([-0.09, 0.07]), r([-0.09, 0.26]), '#fff', 0.04, 0.95);
   },
-  scythe: (color, _h, accent = ACCENT) => {
+  scythe: () => {
     const r = rot(0.2);
     const blade = [];
     for (let i = 0; i < 15; i++) {
       const t = i / 14; const u = 1 - t;
       blade.push(r([0.14 * u * u - 0.34 * 2 * u * t - 0.42 * t * t, -0.32 * u * u - 0.58 * 2 * u * t - 0.04 * t * t]));
     }
-    const tip = blade[blade.length - 1];
-    return seg(r([0.14, 0.44]), r([0.14, -0.32]), color, 0.1) +
-      [-0.02, 0.2].map((y) => seg(r([0.14, y]), r([0.27, y + 0.03]), color, 0.07)).join('') +
-      polyline(blade, color, 0.15) + polyline(blade, accent, 0.085) + dot(tip, 0.075, color) + dot(tip, 0.04, accent);
+    return handle(r([0.14, 0.44]), r([0.14, -0.32])) + polyline(blade, INK, 0.16) + polyline(blade, STEEL, 0.09) +
+      polyline(blade.slice(2, 9), '#fff', 0.025);
   },
 };
 

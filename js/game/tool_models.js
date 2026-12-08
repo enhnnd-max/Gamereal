@@ -38,11 +38,6 @@ function bar(root, a, b, r, color) {
 }
 
 const BUILDERS = {
-  hammer(root) {
-    rod(root, 0.34, 0.015, [0, -0.12, 0], WOOD);
-    box(root, [0.07, 0.08, 0.17], [0, -0.3, 0], STEEL);
-    box(root, [0.075, 0.05, 0.03], [0, -0.3, 0.1], EDGE);
-  },
   /** Petit sac de graines tenu au creux de la main. */
   grass_seed(root) {
     const sack = new THREE.SphereGeometry(1, 12, 7);

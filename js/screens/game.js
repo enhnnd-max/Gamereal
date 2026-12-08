@@ -25,18 +25,20 @@ const lerpAngle = (from, to, w) => {
 };
 const moveToward = (from, to, step) => (Math.abs(to - from) <= step ? to : from + Math.sign(to - from) * step);
 
-const CAM_HEIGHT = 0.9; // point visé, à hauteur de poitrine
-const CAM_DISTANCE = 4.8; // cadrage rapproché : le personnage doit rester lisible sur mobile
-const CAM_FOV = 46;
-const START_PITCH = 0.45; // vue trois-quarts
-const PITCH_MIN = 0.10; // presque à l'horizontale
-const PITCH_MAX = 1.30; // presque vue du dessus
+const MODEL_SCALE = 1.4; // le personnage fait 1,2 m : on l'agrandit (≈ 1,7 m) pour qu'il soit en proportion des arbres
+const CAM_HEIGHT = 1.3; // point visé : haut du buste, le personnage se retrouve dans le tiers bas de l'écran
+const CAM_DISTANCE = 4.3; // distance de base ; elle grandit un peu quand on regarde de haut
+const CAM_MIN_DISTANCE = 1.6; // la caméra ne passe jamais plus près (arbres entre elle et le joueur)
+const CAM_FOV = 42;
+const START_PITCH = 0.30; // vue trois-quarts basse : on voit le personnage ET devant lui
+const PITCH_MIN = 0.05; // presque à l'horizontale
+const PITCH_MAX = 1.25; // presque vue du dessus
 const LOOK_SENS = 0.0045; // radians par pixel glissé (pixels de la scène 1920x1080)
 const KEY_LOOK_SPEED = 1.8;
 const WALK_SPEED = 3.4;
 const DEADZONE = 0.12;
 const MOVE_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space']);
-const SWING_REACH = 1.4; // distance (bord de la cible) à laquelle un coup d'outil porte
+const SWING_REACH = 1.7; // distance (bord de la cible) à laquelle un coup d'outil porte
 const MAX_PIXEL_RATIO = 1.5; // assez net sur mobile sans faire chauffer le téléphone
 
 export function gameScreen() {
@@ -215,6 +217,7 @@ export function gameScreen() {
   let walk = 0;
   let swingBusy = false;
   let swingTarget = null; // la cible du coup en cours
+  let swingWrong = null; // un décor qui n'est pas la bonne cible (mauvais outil)
 
   /** Le décor de la sorte donnée (tree, rock, tall_grass) le plus proche, à portée de coup. */
   function nearestOfKind(kind, reach) {
@@ -231,7 +234,7 @@ export function gameScreen() {
 
   function nearestOther(ownKind) {
     let best = null;
-    let bestD = 1.1;
+    let bestD = 1.3;
     for (const node of land.decor) {
       const kind = node.userData.kind;
       if (kind === ownKind) continue;
@@ -244,10 +247,6 @@ export function gameScreen() {
   /** Le bouton d'action (ou F / Espace) : prépare le coup avec l'objet tenu. */
   function trySwing() {
     if (!equipped || !model || swingBusy || leaving || inventory.isOpen()) return;
-    if (equipped === 'hammer') {
-      showToast('La pose de murs n’est pas disponible');
-      return;
-    }
     if (equipped === 'grass_seed' && (items.grass_seed | 0) <= 0) {
       showToast('Tu n’as plus de graines');
       return;
@@ -270,7 +269,7 @@ export function gameScreen() {
   function onSwingHit() {
     const forward = new THREE.Vector3(Math.sin(model.rotation.y), 0, Math.cos(model.rotation.y));
     if (equipped === 'grass_seed') {
-      const result = land.sowArea(player.position.clone().addScaledVector(forward, 1.2), (items.grass_seed | 0) > 0 ? 9 : 0);
+      const result = land.sowArea(player.position.clone().addScaledVector(forward, 1.5), (items.grass_seed | 0) > 0 ? 9 : 0);
       if (result.status === 'ok') {
         effects.sow(new THREE.Vector3(result.pos.x, result.pos.y, result.pos.z), player.position);
         items.grass_seed = Math.max(0, (items.grass_seed | 0) - 1);
@@ -312,7 +311,7 @@ export function gameScreen() {
     }
 
     if (equipped === 'shovel') {
-      const result = land.digArea(player.position.clone().addScaledVector(forward, 1.2));
+      const result = land.digArea(player.position.clone().addScaledVector(forward, 1.5));
       const pos = new THREE.Vector3(result.pos.x, result.pos.y, result.pos.z);
       if (result.status === 'ok') {
         effects.dig(pos);
@@ -339,7 +338,7 @@ export function gameScreen() {
       audio.playHit('wrong');
       return;
     }
-    effects.miss(player.position.clone().addScaledVector(forward, 0.9));
+    effects.miss(player.position.clone().addScaledVector(forward, 1.1));
     audio.playHit('miss');
   }
 
@@ -401,11 +400,32 @@ export function gameScreen() {
     if (model) model.walkAmount = walk;
   }
 
+  let camDist = CAM_DISTANCE;
+  const camDir = new THREE.Vector3();
+  /** Caméra à la troisième personne : suit le joueur en douceur et se rapproche si un arbre ou un caillou la gêne. */
   function updateCamera(delta) {
     const target = player.position.clone();
     target.y += CAM_HEIGHT;
-    pivot.position.lerp(target, 1 - Math.exp(-10 * delta));
+    pivot.position.lerp(target, 1 - Math.exp(-9 * delta));
     pivot.rotation.set(-pitch, yaw, 0);
+    // Un peu plus loin quand on regarde de haut, pour garder le terrain lisible.
+    let wanted = CAM_DISTANCE + 1.6 * Math.max(0, pitch - 0.5);
+    camDir.set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
+    for (const o of land.obstacles) {
+      // Distance du centre de l'obstacle au segment [pivot → caméra] (sur le sol).
+      const ox = o.x - pivot.position.x;
+      const oz = o.z - pivot.position.z;
+      const dx = camDir.x;
+      const dz = camDir.z;
+      const len = Math.hypot(dx, dz);
+      if (len < 0.001) continue;
+      const along = (ox * dx + oz * dz) / len;
+      if (along <= 0.3 || along > wanted * len + 0.5) continue;
+      const side = Math.abs(ox * dz - oz * dx) / len;
+      if (side < o.r + 0.35) wanted = Math.min(wanted, Math.max(CAM_MIN_DISTANCE, (along - o.r) / Math.max(len, 0.3)));
+    }
+    camDist += (wanted - camDist) * (1 - Math.exp(-(wanted < camDist ? 14 : 3) * delta));
+    camera.position.set(0, 0, camDist);
     pivot.updateMatrixWorld(true);
     forward.set(-Math.sin(yaw), 0, -Math.cos(yaw));
     env.update(camera, pivot.position, forward);
@@ -431,6 +451,7 @@ export function gameScreen() {
       if (!alive) return;
       model = new CharacterModel(sanitize(data.appearance || {}));
       model.rotation.y = Math.PI; // dos à la caméra au départ
+      model.scale.setScalar(MODEL_SCALE);
       model.toolBuilder = buildTool;
       model.onSwingHit = onSwingHit;
       model.onSwingFinished = () => { swingBusy = false; swingTarget = null; };

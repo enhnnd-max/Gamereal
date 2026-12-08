@@ -2,7 +2,7 @@
 // ce sur quoi ils servent (`target` = sorte de décor : tree, rock, tall_grass, ground).
 
 /** Les outils du départ, dans l'ordre d'affichage. */
-export const TOOL_IDS = ['axe', 'scythe', 'pickaxe', 'shovel', 'hammer'];
+export const TOOL_IDS = ['axe', 'scythe', 'pickaxe', 'shovel'];
 /** Tout ce qu'on peut tenir en main : les outils et les graines de gazon. */
 export const EQUIPPABLE = [...TOOL_IDS, 'grass_seed'];
 export const START_SEEDS = 120;
@@ -12,10 +12,6 @@ export const ITEMS = {
   scythe: { name: 'Faux', the: 'la faux', desc: 'Pour faucher les hautes herbes.', icon: 'scythe', target: 'tall_grass' },
   pickaxe: { name: 'Pioche', the: 'la pioche', desc: 'Pour briser les gros cailloux.', icon: 'pickaxe', target: 'rock' },
   shovel: { name: 'Pelle', the: 'la pelle', desc: 'Pour creuser la terre.', icon: 'shovel', target: 'ground' },
-  hammer: {
-    name: 'Marteau', the: 'le marteau', icon: 'hammer',
-    desc: "Outil de construction conservé dans le sac. La pose de murs n’est pas disponible dans cette version.",
-  },
   grass_seed: {
     name: 'Graines de gazon', the: 'les graines de gazon', icon: 'seeds',
     desc: "À semer sur la terre labourée pour refaire une belle pelouse. Une poignée couvre jusqu'à 9 cases.",
@@ -51,6 +47,7 @@ export function sortedIds(items) {
 /** Remet en ordre le sac d'une partie (comme save_manager.gd) : outils toujours présents, graines du départ. */
 export function normalizeItems(data) {
   const items = { ...(data.items || { shell: Math.max(0, data.shells | 0) }) };
+  delete items.hammer; // le marteau a été retiré du jeu
   for (const id of Object.keys(items)) items[id] = Math.max(0, items[id] | 0);
   for (const t of TOOL_IDS) items[t] = Math.max(1, items[t] | 0);
   if (!('grass_seed' in items)) items.grass_seed = START_SEEDS; // de quoi refaire un bout de terrain au départ

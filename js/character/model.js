@@ -30,17 +30,44 @@ const BONES = ['Hips', 'Spine', 'Spine1', 'Spine2', 'Neck', 'Head',
   'LeftArm', 'LeftForeArm', 'LeftHand', 'RightArm', 'RightForeArm', 'RightHand',
   'LeftUpLeg', 'LeftLeg', 'LeftFoot', 'RightUpLeg', 'RightLeg', 'RightFoot'];
 
-// Coups d'outil : angles du bras droit au début (wind) et à l'impact (hit), buste, outil, durées (s).
-const swing = (windX, hitX, windZ, hitZ, leanW, leanH, twistW, twistH, tiltW, tiltH, crouchW, crouchH, windT, hitT) =>
-  ({ windX, hitX, windZ, hitZ, leanW, leanH, twistW, twistH, tiltW, tiltH, crouchW, crouchH, windT, hitT });
+// Poses d'un coup d'outil. Bras : [x, écart, coude] — x < 0 = bras vers l'avant (≈ -3 = tendu en l'air),
+// écart > 0 = loin du corps (< 0 = vers le centre, mains jointes), coude < 0 = avant-bras plié vers l'avant.
+// tool = angle de l'outil dans le plan vertical (0 = tête vers le bas, -1,57 = tête vers l'avant, -3,14 = tête en haut).
+// lean = buste penché en avant, twist = rotation des épaules, crouch = genoux fléchis, step = pas d'écart des jambes.
+const pose = (o) => ({ r: [0, 0, 0], l: [0, 0, 0], tool: -2.7, lean: 0, twist: 0, crouch: 0, step: 0, ...o });
+const both = (x, out, bend) => ({ r: [x, out, bend], l: [x, out, bend] });
 export const SWINGS = {
-  axe: swing(-2.55, -0.8, -0.12, 0, -0.10, 0.30, 0.25, -0.25, -20, -75, 0, 0.35, 0.2, 0.09),
-  pickaxe: swing(-2.7, -0.7, -0.12, 0, -0.14, 0.34, 0.25, -0.25, -20, -78, 0, 0.4, 0.24, 0.1),
-  shovel: swing(-1.75, -0.5, 0, 0, -0.04, 0.28, 0, 0, -35, -88, 0.2, 0.9, 0.2, 0.1),
-  hammer: swing(-2.3, -0.7, -0.1, 0, -0.08, 0.26, 0.2, -0.2, -25, -78, 0, 0.3, 0.18, 0.09),
-  grass_seed: swing(-0.9, -1.5, 0.35, -0.1, -0.04, 0.2, 0.2, -0.2, -75, -75, 0, 0.3, 0.16, 0.16),
-  scythe: swing(-1.3, -1.3, 1.1, -0.6, 0, 0.12, 0.5, -0.5, -60, -60, 0, 0.1, 0.22, 0.12),
+  axe: {
+    windT: 0.3, hitT: 0.1,
+    wind: pose({ ...both(-2.75, -0.55, -0.75), tool: -3.6, lean: -0.16, twist: 0.4, crouch: 0.05 }),
+    hit: pose({ ...both(-1.15, -0.55, -0.35), tool: -1.4, lean: 0.34, twist: -0.32, crouch: 0.35, step: 0.18 }),
+  },
+  pickaxe: {
+    windT: 0.34, hitT: 0.11,
+    wind: pose({ ...both(-2.9, -0.55, -0.6), tool: -3.5, lean: -0.2, twist: 0.3, crouch: 0.05 }),
+    hit: pose({ ...both(-0.95, -0.55, -0.25), tool: -1.0, lean: 0.42, twist: -0.25, crouch: 0.45, step: 0.2 }),
+  },
+  shovel: {
+    windT: 0.28, hitT: 0.12,
+    wind: pose({ ...both(-0.95, -0.5, -0.45), tool: -2.2, lean: 0.04, twist: 0.1, crouch: 0.12 }),
+    hit: pose({ ...both(-0.7, -0.5, -0.25), tool: -0.35, lean: 0.4, twist: -0.1, crouch: 0.6, step: 0.12 }),
+  },
+  scythe: {
+    windT: 0.22, hitT: 0.22,
+    wind: pose({ ...both(-0.9, -0.45, -0.45), tool: -0.7, lean: 0.12, twist: 0.95, crouch: 0.2, step: 0.12 }),
+    hit: pose({ ...both(-0.9, -0.45, -0.45), tool: -0.7, lean: 0.16, twist: -0.95, crouch: 0.25, step: 0.12 }),
+  },
+  grass_seed: {
+    windT: 0.22, hitT: 0.16,
+    wind: pose({ r: [0.5, 0.35, -0.55], l: [-0.3, 0.2, -0.3], tool: -0.3, lean: -0.05, twist: 0.3, crouch: 0.1 }),
+    hit: pose({ r: [-1.45, 0.2, -0.3], l: [0.35, 0.3, -0.2], tool: -0.2, lean: 0.2, twist: -0.3, crouch: 0.2, step: 0.1 }),
+  },
 };
+const mixArr = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k);
+const mixPose = (a, b, k) => ({
+  r: mixArr(a.r, b.r, k), l: mixArr(a.l, b.l, k), tool: a.tool + (b.tool - a.tool) * k, lean: a.lean + (b.lean - a.lean) * k,
+  twist: a.twist + (b.twist - a.twist) * k, crouch: a.crouch + (b.crouch - a.crouch) * k, step: a.step + (b.step - a.step) * k,
+});
 
 const AXIS_X = new THREE.Vector3(1, 0, 0);
 const AXIS_Y = new THREE.Vector3(0, 1, 0);
@@ -137,6 +164,9 @@ export class CharacterModel extends THREE.Group {
     this._swing = null;
     this._swingPose = 0;
     this._swingParams = null;
+    this._bounceY = 0;
+    this._holdK = 0; // 0 = mains libres, 1 = outil tenu
+    this._basePose = null;
     this._toolId = '';
     this._tool = null;
     this._extra = []; // petites animations indépendantes
@@ -466,10 +496,10 @@ export class CharacterModel extends THREE.Group {
 
   /** Petit saut joyeux. */
   bounce() {
-    this._body.position.y = 0;
+    this._bounceY = 0;
     this._bounce = sequence([
-      { d: 0.12, ease: quadOut, set: (k) => { this._body.position.y = 0.07 * k; } },
-      { d: 0.25, ease: bounceOut, set: (k) => { this._body.position.y = 0.07 * (1 - k); } },
+      { d: 0.12, ease: quadOut, set: (k) => { this._bounceY = 0.07 * k; } },
+      { d: 0.25, ease: bounceOut, set: (k) => { this._bounceY = 0.07 * (1 - k); } },
     ]);
   }
 
@@ -526,19 +556,7 @@ export class CharacterModel extends THREE.Group {
   /** Un coup d'outil. Renvoie false si on ne peut pas frapper. */
   playSwing(toolId) {
     if (this._swing || this._pickup || !this._tool) return false;
-    const p = this._swingParams = SWINGS[toolId] || SWINGS.axe;
-    this._swingPose = 0;
-    const pose = (from, to, d, ease) => ({ d, ease, set: (k) => { this._swingPose = lerp(from, to, k); } });
-    this._swing = sequence([
-      pose(0, 1, p.windT, sineOut),
-      { ...pose(1, 2, p.hitT, quadIn), end: () => this.onSwingHit?.() },
-      { d: 0.08 },
-      { ...pose(2, 3, 0.26, sineInOut), end: () => {
-        this._swing = null;
-        this._swingPose = 0;
-        this.onSwingFinished?.();
-      } },
-    ]);
+    this._swing = { t: 0, p: SWINGS[toolId] || SWINGS.axe, from: this._basePose, hitDone: false };
     return true;
   }
 
@@ -548,8 +566,7 @@ export class CharacterModel extends THREE.Group {
     this._time += delta;
     this._breath = Math.sin(this._time * 2.2);
     this._pickup?.(delta);
-    this._swing?.(delta);
-    if (this._bounce?.(delta)) this._bounce = null;
+    if (this._bounce?.(delta)) { this._bounce = null; this._bounceY = 0; }
     this._extra = this._extra.filter((step) => !step(delta));
     this._updateBlink(delta);
     this._animateLimbs(delta);
@@ -576,108 +593,133 @@ export class CharacterModel extends THREE.Group {
     }
   }
 
-  // Marche et course style Animal Crossing ; rotation.x négative = membre vers l'avant.
+  // Marche, course, repos et coups d'outil. Tout est calculé en angles puis recopié sur les os (_applyRig).
+  // Convention : rotation x négative = membre vers l'avant ; buste penché en avant = x positif.
   _animateLimbs(delta) {
     const w = this.walkAmount;
     const move = smooth(0, 0.3, w);
     const run = smooth(0.5, 0.9, w);
-    if (w > 0.01) {
-      const stride = lerp(0.42, 0.80, run);
-      this._walkT = (this._walkT + (delta * Math.PI * Math.max(w * FULL_SPEED, 1)) / stride) % (Math.PI * 2);
-    } else this._walkT = 0;
-    const sn = Math.sin(this._walkT);
-    const cs = Math.cos(this._walkT);
+    if (w > 0.01) this._walkT = (this._walkT + delta * lerp(9, 13.5, w)) % (Math.PI * 2);
+    else this._walkT = 0;
+    const phi = this._walkT;
+    const sn = Math.sin(phi);
+    const cs = Math.cos(phi);
+    this._holdK = this._tool ? Math.min(1, this._holdK + delta * 5) : Math.max(0, this._holdK - delta * 5);
+    const hold = this._holdK;
 
-    const legSwing = lerp(0.55, 0.95, run) * move;
-    const lift = lerp(0.045, 0.11, run) * move;
-    const angleL = -sn * legSwing;
-    const angleR = sn * legSwing;
-    this._legL.rotation.x = angleL;
-    this._legR.rotation.x = angleR;
-    this._legL.position.y = Math.max(0, cs) * lift;
-    this._legR.position.y = Math.max(0, -cs) * lift;
-    this._footL.rotation.x = -angleL * 0.7 + Math.max(0, cs) * 0.5 * run * move;
-    this._footR.rotation.x = -angleR * 0.7 + Math.max(0, -cs) * 0.5 * run * move;
+    // --- Pose de base : bras qui balancent, ou outil porté devant soi ---
+    const swingB = lerp(0.5, 0.85, run) * move;
+    const spread = 0.06 + (0.04 + 0.12 * run) * move;
+    const idle = (1 - move) * 0.035;
+    const armX = (sign) => sign * sn * swingB + 0.2 * run * move + Math.sin(this._time * 1.3 + (sign > 0 ? 0 : 1.2)) * idle;
+    const elbow = (x) => -(0.1 + 0.2 * move + 0.45 * run * move) - Math.max(0, -x) * 0.5;
+    const xl = armX(1);
+    const xr = armX(-1);
+    const free = { r: [xr, spread, elbow(xr)], l: [xl, spread, elbow(xl)] };
+    const carryR = [-0.35 - 0.05 * sn * move, 0.08, -0.85];
+    let base = {
+      r: mixArr(free.r, carryR, hold), l: free.l,
+      tool: -2.7 + 0.12 * cs * move + Math.sin(this._time * 1.7) * 0.03 * (1 - move),
+      lean: lerp(0.03, 0.15, run) * move, twist: -sn * lerp(0.10, 0.18, run) * move, crouch: 0, step: 0,
+    };
+    this._basePose = base;
 
-    const armSwing = lerp(0.55, 0.9, run) * move;
-    const idle = (1 - move) * 0.03;
-    this._armL.rotation.x = sn * armSwing + 0.25 * run + Math.sin(this._time * 1.3) * idle;
-    let rx = -sn * armSwing + 0.25 * run + Math.sin(this._time * 1.3 + 1.2) * idle;
-    const spread = (0.10 + 0.28 * run) * move;
-    this._armL.rotation.z = -spread;
-    let rz = spread;
-    let crouch = 0;
     if (this._pickup) {
       const p = this._pickupPose;
-      if (p <= 1) {
-        rx = lerp(rx, -1.18, p);
-        rz = lerp(rz, 0.06, p);
-        crouch = p;
-      } else {
+      if (p <= 1) { base = { ...base, r: mixArr(base.r, [-1.2, 0.05, -0.3], p), crouch: p, lean: base.lean + 0.1 * p }; } else {
         const tuck = p - 1;
-        rx = lerp(-1.18, -0.48, tuck);
-        rz = lerp(0.06, -0.82, tuck);
-        crouch = 1 - tuck;
+        base = { ...base, r: mixArr([-1.2, 0.05, -0.3], [-0.5, -0.5, -1.3], tuck), crouch: 1 - tuck };
       }
     }
-    let lean = 0;
-    let twist = 0;
-    let tilt = TOOL_REST_TILT;
-    if (this._swing) {
-      const s = this._swingParams;
-      const pose = this._swingPose;
-      // Trois phases : armer, frapper, revenir.
-      const phase = pose <= 1 ? 0 : pose <= 2 ? 1 : 2;
-      const k = pose - phase;
-      const rest = { x: rx, z: rz, lean: 0, twist: 0, tilt: TOOL_REST_TILT, crouch: 0 };
-      const wind = { x: s.windX, z: s.windZ, lean: s.leanW, twist: s.twistW, tilt: s.tiltW, crouch: s.crouchW };
-      const hit = { x: s.hitX, z: s.hitZ, lean: s.leanH, twist: s.twistH, tilt: s.tiltH, crouch: s.crouchH };
-      const [from, to] = [[rest, wind], [wind, hit], [hit, rest]][phase];
-      rx = lerp(from.x, to.x, k);
-      rz = lerp(from.z, to.z, k);
-      lean = lerp(from.lean, to.lean, k);
-      twist = lerp(from.twist, to.twist, k);
-      tilt = lerp(from.tilt, to.tilt, k);
-      crouch = Math.max(crouch, lerp(from.crouch, to.crouch, k));
-    }
-    if (this._tool) this._tool.rotation.x = rad(tilt);
-    this._armR.rotation.x = rx;
-    this._armR.rotation.z = rz;
 
-    const body = this._body;
-    const walkY = -0.59 * (1 - Math.cos(angleL));
-    const runY = Math.abs(sn) * 0.085 - 0.025;
-    if (!this._bounce) body.position.y = lerp(walkY, runY, run) * move - 0.075 * crouch;
-    const squash = (1 - Math.abs(sn)) * 0.05 * run * move;
-    body.scale.set(1 + squash * 0.6, 1 - squash, 1 + squash * 0.6);
-    body.rotation.x = lerp(0.04, 0.17, run) * move + 0.12 * crouch + lean;
-    body.rotation.z = sn * lerp(0.055, 0.035, run) * move;
-    this._upper.rotation.y = -sn * lerp(0.10, 0.18, run) * move + twist;
-    this._head.rotation.x = -0.08 * run * move;
-    this._head.rotation.z = -sn * 0.035 * move;
-    this._applyRigPose();
+    // --- Coup d'outil : repos → armer → frapper → revenir ---
+    let pose = base;
+    const sw = this._swing;
+    if (sw) {
+      sw.t += delta;
+      const p = sw.p;
+      const t1 = p.windT;
+      const t2 = t1 + p.hitT;
+      const t3 = t2 + 0.1;
+      const t4 = t3 + 0.32;
+      if (sw.t < t1) pose = mixPose(sw.from || base, p.wind, sineInOut(sw.t / t1));
+      else if (sw.t < t2) pose = mixPose(p.wind, p.hit, quadIn((sw.t - t1) / p.hitT));
+      else {
+        if (!sw.hitDone) { sw.hitDone = true; this.onSwingHit?.(); }
+        if (sw.t < t3) {
+          // le choc : petit tassement du corps juste après l'impact
+          const k = (sw.t - t2) / 0.1;
+          pose = { ...p.hit, lean: p.hit.lean + 0.05 * Math.sin(k * Math.PI), crouch: p.hit.crouch + 0.08 * Math.sin(k * Math.PI) };
+        } else if (sw.t < t4) pose = mixPose(p.hit, base, sineInOut((sw.t - t3) / (t4 - t3)));
+        else {
+          this._swing = null;
+          this.onSwingFinished?.();
+        }
+      }
+    }
+    const crouch = pose.crouch;
+    const lean = pose.lean + 0.22 * crouch;
+
+    // --- Jambes : balancier + genou ; le bassin descend pour que le pied d'appui reste au sol ---
+    const A = lerp(0.42, 0.66, run) * move;
+    const K = lerp(0.8, 1.15, run) * move;
+    const legPose = (ph, front) => {
+      const thigh = -A * Math.sin(ph) - 0.6 * crouch - pose.step * front;
+      const kneeBend = K * Math.max(0, Math.cos(ph)) + 0.1 * move + 1.2 * crouch + pose.step * 0.3 * Math.max(0, front);
+      return { thigh, kneeBend, foot: -(thigh + kneeBend) * 0.8 };
+    };
+    this._legL.pose = legPose(phi, 1);
+    this._legR.pose = legPose(phi + Math.PI, -0.8);
+    const L1 = 0.291;
+    const L2 = 0.28;
+    const hipY = ({ thigh, kneeBend }) => L1 * Math.cos(thigh) + L2 * Math.cos(thigh + kneeBend);
+    const lowest = Math.max(hipY(this._legL.pose), hipY(this._legR.pose));
+    const baseY = lowest - (L1 + L2) + 0.04 * run * move * Math.abs(sn);
+
+    this._pose = pose;
+    this._lean = lean;
+    this._baseY = baseY;
+    this._applyRig(pose, lean, sn, move, run);
+  }
+
+  _setArm(side, x, out, bend) {
+    const lat = this._lateral[side];
+    const phi = -lat * (ARM_DOWN - clamp(out, -1.0, 1.0));
+    this._bones[`${side}Arm`]?.quaternion.copy(quat(AXIS_X, x).multiply(quat(AXIS_Z, phi)));
+    this._bones[`${side}ForeArm`]?.quaternion.copy(quat(AXIS_Z, -phi).multiply(quat(AXIS_X, bend)).multiply(quat(AXIS_Z, phi)));
   }
 
   // Les os n'ont aucune rotation de repos : on tourne directement autour des axes du personnage.
-  _applyRigPose() {
+  _applyRig(pose, lean, sn, move, run) {
     const set = (name, q) => this._bones[name]?.quaternion.copy(q);
-    for (const side of ['Left', 'Right']) {
-      const arm = side === 'Left' ? this._armL : this._armR;
-      const lat = this._lateral[side];
-      const out = Math.max(-lat * arm.rotation.z, -0.6);
-      const phi = -lat * (ARM_DOWN - out);
-      set(`${side}Arm`, quat(AXIS_X, arm.rotation.x).multiply(quat(AXIS_Z, phi)));
-      const bend = Math.min(0, arm.rotation.x * 0.22);
-      set(`${side}ForeArm`, quat(AXIS_Z, -phi).multiply(quat(AXIS_X, bend)).multiply(quat(AXIS_Z, phi)));
+    this._setArm('Left', pose.l[0], pose.l[1], pose.l[2]);
+    this._setArm('Right', pose.r[0], pose.r[1], pose.r[2]);
+    for (const [side, leg] of [['Left', this._legL], ['Right', this._legR]]) {
+      const { thigh, kneeBend, foot } = leg.pose;
+      set(`${side}UpLeg`, quat(AXIS_X, thigh));
+      this._bones[`${side}UpLeg`].position.copy(this._legRest[side]);
+      set(`${side}Leg`, quat(AXIS_X, kneeBend));
+      set(`${side}Foot`, quat(AXIS_X, foot));
     }
-    for (const [side, leg, foot] of [['Left', this._legL, this._footL], ['Right', this._legR, this._footR]]) {
-      set(`${side}UpLeg`, quat(AXIS_X, leg.rotation.x));
-      this._bones[`${side}UpLeg`].position.copy(this._legRest[side]).y += leg.position.y;
-      set(`${side}Leg`, quat(AXIS_X, Math.max(0, foot.rotation.x)));
-      set(`${side}Foot`, quat(AXIS_X, foot.rotation.x * 0.35));
+    const breath = this._breath * 0.012;
+    const sway = sn * lerp(0.05, 0.035, run) * move;
+    const twist = pose.twist;
+    const q = (x, y, z) => new THREE.Quaternion().setFromEuler(new THREE.Euler(x, y, z, 'YXZ'));
+    set('Spine', q(lean * 0.3, -twist * 0.3 + sway * 0.5, sway));
+    set('Spine1', q(lean * 0.35 + breath, twist * 0.4, -sway * 0.3));
+    set('Spine2', q(lean * 0.35 + breath, twist * 0.6, -sway * 0.2));
+    // La tête reste droite quand le buste se penche, avec un léger regard autour au repos.
+    const look = Math.sin(this._time * 0.55) * 0.14 * (1 - move) * (this._swing ? 0 : 1);
+    set('Neck', q(-lean * 0.35, -twist * 0.25, 0));
+    set('Head', q(-lean * 0.3 - 0.06 * run * move, look - twist * 0.2, -sn * 0.035 * move));
+    this._body.position.y = this._baseY + this._bounceY;
+    this._body.rotation.x = 0;
+    this._body.scale.set(1, 1, 1);
+    if (this._tool) {
+      // Pour que l'outil garde l'angle voulu dans le plan vertical, on retire ce que le buste et le bras ajoutent déjà.
+      const tilt = pose.tool - (pose.r[0] + pose.r[2] + lean);
+      this._tool.quaternion.copy(quat(AXIS_Z, -this._lateral.Right * pose.r[1]).multiply(quat(AXIS_X, tilt)));
     }
-    set('Spine1', quat(AXIS_X, this._body.rotation.x * 0.25));
-    set('Spine2', quat(AXIS_Y, this._upper.rotation.y).multiply(quat(AXIS_X, this._breath * 0.012)));
   }
 
   /** Libère les matériaux propres à ce personnage (les formes sont partagées). */

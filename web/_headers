@@ -1,26 +1,20 @@
 /*
   X-Content-Type-Options: nosniff
 
+/assets/*
+  Cache-Control: public, max-age=604800
+
 /
   Cache-Control: public, max-age=0, must-revalidate
 
 /index.html
   Cache-Control: public, max-age=0, must-revalidate
 
-/new
+/js/*
   Cache-Control: public, max-age=0, must-revalidate
 
-/new/index.html
-  Cache-Control: public, max-age=0, must-revalidate
-
-/new/assets/*
+/vendor/*
   Cache-Control: public, max-age=604800
 
-/new/js/*
+/css/*
   Cache-Control: public, max-age=0, must-revalidate
-
-/new/css/*
-  Cache-Control: public, max-age=0, must-revalidate
-
-/new/vendor/*
-  Cache-Control: public, max-age=604800

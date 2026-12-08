@@ -2,8 +2,8 @@
 
 Objectif : même rendu, jeu beaucoup plus léger (environ 2-3 Mo au lieu de 10 Mo).
 Méthode : une étape à la fois. Les étapes 8 et 9 sont livrées dans cette passe, puis on s'arrête.
-Le nouveau jeu Three.js est dans `web-new/` ; sa copie publique est `web/new/`.
-La racine publique `web/` redirige vers `/new/` ; l'ancien export Godot a été retiré.
+Le jeu Three.js source est dans `web-new/` ; sa version publiée est directement à la racine `web/`.
+L'ancien export Godot a été retiré ; les anciennes URL `/new/` redirigent vers les chemins racine.
 
 - [x] 3. Personnage 3D : modèle, options, aperçu
 - [x] 4. Création et personnalisation du personnage

@@ -6,6 +6,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 let rockAssetsPromise;
+let fenceAssetPromise;
 
 function loadRockAssets() {
   if (!rockAssetsPromise) {
@@ -16,6 +17,15 @@ function loadRockAssets() {
     ].map((url) => loader.loadAsync(url).then((gltf) => gltf.scene)));
   }
   return rockAssetsPromise;
+}
+
+function loadFenceAsset() {
+  if (!fenceAssetPromise) {
+    const loader = new GLTFLoader();
+    const url = new URL('../../assets/models/wooden_fence.glb', import.meta.url).href;
+    fenceAssetPromise = loader.loadAsync(url).then((gltf) => gltf.scene);
+  }
+  return fenceAssetPromise;
 }
 
 export const PLAYER_RADIUS = 0.28;
@@ -440,49 +450,74 @@ export class Land extends THREE.Group {
     this.ground = ground;
   }
 
-  /** Clôture en bois : poteaux tous les 3 m, deux lisses, portail ouvert, petit panneau. */
+  /** Clôture en GLB, portail ouvert, poteaux et panneau conservés. */
   _buildFence() {
-    const parts = [];
-    const box = (x, y, z, sx, sy, sz, yaw) => {
-      const g = new THREE.BoxGeometry(1, 1, 1);
-      g.applyMatrix4(compose(x, y, z, yaw, sx, sy, sz));
-      parts.push(g);
-    };
-    const step = 3.0;
-    const runs = [
+    this._fenceRuns = [
       [[-PLOT_X, FENCE_Z], [-GATE_HALF, FENCE_Z]],
       [[GATE_HALF, FENCE_Z], [PLOT_X, FENCE_Z]],
       [[-PLOT_X, FENCE_Z], [-PLOT_X, PLOT_BACK]],
       [[PLOT_X, FENCE_Z], [PLOT_X, PLOT_BACK]],
       [[-PLOT_X, PLOT_BACK], [PLOT_X, PLOT_BACK]],
     ];
-    for (const [a, b] of runs) {
-      const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
-      const n = Math.max(1, Math.ceil(length / step));
-      const dx = (b[0] - a[0]) / length;
-      const dz = (b[1] - a[1]) / length;
-      const yaw = Math.atan2(-dz, dx); // oriente la lisse le long de la clôture
-      for (let i = 0; i <= n; i++) {
-        const t = i / n;
-        box(a[0] + (b[0] - a[0]) * t, 0.52, a[1] + (b[1] - a[1]) * t, 0.16, 1.04, 0.16, 0);
-      }
-      for (let i = 0; i < n; i++) {
-        const t = (i + 0.5) / n;
-        const seg = length / n;
-        for (const h of [0.42, 0.82]) box(a[0] + (b[0] - a[0]) * t, h, a[1] + (b[1] - a[1]) * t, seg, 0.10, 0.07, yaw);
-      }
-    }
-    // Portail : deux gros poteaux.
-    for (const sx of [-GATE_HALF, GATE_HALF]) box(sx, 0.7, FENCE_Z, 0.3, 1.4, 0.3, 0);
-    // Panneau près du portail : deux pieds.
-    box(-4.6, 0.6, FENCE_Z + 0.6, 0.14, 1.2, 0.14, 0);
-    box(-3.2, 0.6, FENCE_Z + 0.6, 0.14, 1.2, 0.14, 0);
-    const wood = this._mat('#B58A55');
-    this._mesh(mergeGeometries(parts), wood);
-    parts.forEach((g) => g.dispose());
+    const posts = [];
+    const post = (x, y, z, sx, sy, sz) => {
+      const geometry = new THREE.BoxGeometry(sx, sy, sz);
+      geometry.translate(x, y, z);
+      posts.push(geometry);
+    };
+    for (const x of [-GATE_HALF, GATE_HALF]) post(x, 0.7, FENCE_Z, 0.3, 1.4, 0.3);
+    post(-4.6, 0.6, FENCE_Z + 0.6, 0.14, 1.2, 0.14);
+    post(-3.2, 0.6, FENCE_Z + 0.6, 0.14, 1.2, 0.14);
+    this._mesh(mergeGeometries(posts), this._mat('#C8C0AE'));
+    posts.forEach((geometry) => geometry.dispose());
     const plank = new THREE.BoxGeometry(1.7, 0.7, 0.08);
     plank.translate(-3.9, 0.95, FENCE_Z + 0.6);
-    this._mesh(plank, this._mat('#E3C68E'));
+    this._mesh(plank, this._mat('#D8D0BE'));
+    this._loadFenceAsset();
+  }
+
+  _loadFenceAsset() {
+    loadFenceAsset().then((source) => {
+      if (this._disposed) return;
+      source.updateMatrixWorld(true);
+      const bounds = new THREE.Box3().setFromObject(source);
+      const size = bounds.getSize(new THREE.Vector3());
+      const width = Math.max(size.z, 0.001); // le modèle est orienté dans le plan local YZ
+      const height = Math.max(size.y, 0.001);
+      const thickness = Math.max(size.x, 0.001);
+      const targetHeight = 1.65;
+      const targetWidth = targetHeight * width / height;
+      const baseScale = new THREE.Vector3(0.22 / thickness, targetHeight / height, targetWidth / width);
+      const centerX = (bounds.min.x + bounds.max.x) * 0.5;
+      const baseY = bounds.min.y;
+      const centerZ = (bounds.min.z + bounds.max.z) * 0.5;
+
+      for (const [a, b] of this._fenceRuns) {
+        const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        const count = Math.max(1, Math.round(length / targetWidth));
+        const dx = (b[0] - a[0]) / length;
+        const dz = (b[1] - a[1]) / length;
+        const panelWidth = length / count;
+        const yaw = Math.atan2(dx, dz); // l'axe local +Z suit chaque tronçon
+        for (let i = 0; i < count; i++) {
+          const t = (i + 0.5) / count;
+          const panel = source.clone(true);
+          panel.scale.set(baseScale.x, baseScale.y, baseScale.z * panelWidth / targetWidth);
+          panel.rotation.y = yaw;
+          panel.position.set(
+            a[0] + (b[0] - a[0]) * t - centerX * panel.scale.x,
+            -baseY * panel.scale.y,
+            a[1] + (b[1] - a[1]) * t - centerZ * panel.scale.z,
+          );
+          panel.traverse((object) => {
+            if (object.isMesh) { object.castShadow = true; object.receiveShadow = true; }
+          });
+          this.add(panel);
+        }
+      }
+    }).catch((error) => {
+      console.warn('Chargement du modèle de clôture impossible ; seuls les poteaux restent visibles.', error);
+    });
   }
 
   // --- Forêt (de l'autre côté de la route et autour du terrain) ----------------

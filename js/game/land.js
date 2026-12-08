@@ -22,7 +22,7 @@ function loadRockAssets() {
 function loadFenceAsset() {
   if (!fenceAssetPromise) {
     const loader = new GLTFLoader();
-    const url = new URL('../../assets/models/wooden_fence.glb', import.meta.url).href;
+    const url = new URL('../../assets/models/wooden_fence_light_20261208.glb', import.meta.url).href;
     fenceAssetPromise = loader.loadAsync(url).then((gltf) => gltf.scene);
   }
   return fenceAssetPromise;

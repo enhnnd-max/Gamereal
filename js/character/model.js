@@ -263,6 +263,8 @@ export class CharacterModel extends THREE.Group {
     m.cheek.color.copy(mix(skin, COLORS.blush_color[a.blush_color], 0.45));
     m.freckle.color.copy(mix(skin, '#000000', 0.32));
     m.hair.color.set(hair);
+    m.hair.roughness = 0.72; // un léger reflet pour éviter l'aspect plastique
+    m.hair.metalness = 0;
     m.brow.color.copy(mix(hair, '#000000', 0.25));
     m.eye.color.copy(color('eye_color'));
     const topColor = color('top_color');
@@ -310,7 +312,10 @@ export class CharacterModel extends THREE.Group {
           add(root, sphere(0.10), m, [p.x, p.y + 0.01, p.z]);
         }
         break;
-      case 6: add(root, sphere(0.15), m, [0, 0.26, 0.17], [1.15, 0.55, 1.3]).rotation.x = rad(-15); break;
+      case 6:
+        add(root, sphere(0.15), m, [0, 0.26, 0.17], [1.15, 0.55, 1.3]).rotation.x = rad(-15);
+        add(root, capsule(0.055, 0.28), m, [-0.29, -0.08, 0.01]).rotation.z = rad(-10);
+        break;
       case 7:
         for (const d of [[0, 1, 0], [0.5, 0.85, 0.1], [-0.5, 0.85, 0.1], [0.9, 0.45, 0], [-0.9, 0.45, 0],
           [0, 0.8, 0.55], [0.5, 0.7, 0.5], [-0.5, 0.7, 0.5], [0, 0.8, -0.55], [0.6, 0.6, -0.5], [-0.6, 0.6, -0.5]]) {
@@ -318,7 +323,10 @@ export class CharacterModel extends THREE.Group {
           add(root, cone(0.075, 0.2), m, [dir.x * 0.38, dir.y * 0.38 + 0.01, dir.z * 0.38]).quaternion.setFromUnitVectors(AXIS_Y, dir);
         }
         break;
-      case 8: add(root, sphere(0.16), m, [0.12, 0.2, 0.2], [1.5, 0.6, 0.9]).rotation.z = rad(-18); break;
+      case 8:
+        add(root, sphere(0.16), m, [0.12, 0.2, 0.2], [1.5, 0.6, 0.9]).rotation.z = rad(-18);
+        add(root, capsule(0.06, 0.3), m, [0.29, -0.08, 0.02]).rotation.z = rad(12);
+        break;
       case 9:
         add(root, capsule(0.08, 0.5), m, [0, -0.12, -0.4]).rotation.x = rad(15);
         add(root, sphere(0.06), m, [0, 0.11, -0.33]);

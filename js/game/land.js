@@ -3,6 +3,20 @@
 // La caméra regarde vers -Z au départ : le terrain s'étend vers le haut de l'écran.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+let rockAssetsPromise;
+
+function loadRockAssets() {
+  if (!rockAssetsPromise) {
+    const loader = new GLTFLoader();
+    rockAssetsPromise = Promise.all([
+      new URL('../../assets/models/rock_compact.glb', import.meta.url).href,
+      new URL('../../assets/models/rock_irregular.glb', import.meta.url).href,
+    ].map((url) => loader.loadAsync(url).then((gltf) => gltf.scene)));
+  }
+  return rockAssetsPromise;
+}
 
 export const PLAYER_RADIUS = 0.28;
 export const ROAD_HALF = 3.6; // demi-largeur de la chaussée
@@ -163,12 +177,17 @@ export class Land extends THREE.Group {
     this._decorCounts = {};
     this._growth = new Map(); // cellule -> temps écoulé depuis le semis
     this._disposables = [];
+    this._rockInstances = [];
+    this._rockGeometries = new Set();
+    this._fallbackRockGeometry = null;
+    this._disposed = false;
     this._bark = this._mat('#96602F');
     this._buildGround();
     this._buildFence();
     this._buildForest();
     this._buildPlotTrees();
     this._buildRocks();
+    this._loadRockAssets();
     this._buildGrass();
   }
 
@@ -367,7 +386,11 @@ export class Land extends THREE.Group {
   }
 
   dispose() {
+    this._disposed = true;
     this.traverse((o) => { if (o.isMesh) o.geometry.dispose(); });
+    this._rockGeometries.forEach((geometry) => geometry.dispose());
+    this._rockGeometries.clear();
+    this._fallbackRockGeometry?.dispose();
     this._disposables.forEach((d) => d.dispose());
   }
 
@@ -563,10 +586,17 @@ export class Land extends THREE.Group {
   _buildRocks() {
     const rng = this._rng;
     const stone = ball(7, 4);
+    this._fallbackRockGeometry = stone;
     const mats = [this._mat('#8E7667'), this._mat('#7E7C78')];
+    const tints = ['#E1D7C7', '#D1D0C8', '#C9B49A', '#B9ABA0'];
     for (let i = 0; i < 16; i++) {
-      const size = rng.range(0.45, 1.4);
-      const spot = this._freeSpot(-20, -44, 40, 36, size * 0.85);
+      const size = rng.range(0.48, 1.35);
+      const modelIndex = rng.randi(2);
+      const stretchX = rng.range(0.84, 1.18);
+      const stretchY = rng.range(0.80, 1.16);
+      const stretchZ = rng.range(0.84, 1.18);
+      const radius = size * Math.max(stretchX, stretchZ) * 0.88;
+      const spot = this._freeSpot(-20, -44, 40, 36, radius);
       if (!spot) continue;
       const rock = new THREE.Group();
       rock.position.set(spot[0], 0, spot[1]);
@@ -575,8 +605,84 @@ export class Land extends THREE.Group {
       const mesh = this._mesh(stone, mats[rng.randi(mats.length)], rock);
       mesh.position.y = size * 0.25;
       mesh.scale.set(size, size * 0.65, size * 0.85);
-      this._addDecor(rock, 'rock', size < 1.0 ? 3 : 5, size * 0.85, true);
+      this._addDecor(rock, 'rock', size < 1.0 ? 3 : 5, radius, true);
+      this._rockInstances.push({
+        node: rock,
+        fallback: mesh,
+        modelIndex,
+        size,
+        stretchX,
+        stretchY,
+        stretchZ,
+        tint: new THREE.Color(tints[rng.randi(tints.length)]),
+        roughnessDelta: rng.range(-0.06, 0.08),
+        provisionalRadius: radius,
+      });
     }
+  }
+
+  _loadRockAssets() {
+    loadRockAssets().then((models) => {
+      if (this._disposed) return;
+      const bounds = models.map((model) => {
+        model.updateMatrixWorld(true);
+        const box = new THREE.Box3().setFromObject(model);
+        const size = box.getSize(new THREE.Vector3());
+        return { box, width: size.x, height: Math.max(size.y, 0.001), depth: size.z };
+      });
+
+      for (const placement of this._rockInstances) {
+        const { node, fallback } = placement;
+        if (!node.parent) continue; // une pierre supprimée avant la fin du chargement ne réapparaît pas
+        const boundsForModel = bounds[placement.modelIndex];
+        const source = models[placement.modelIndex];
+        const scaleX = placement.size * placement.stretchX / boundsForModel.height;
+        const scaleY = placement.size * placement.stretchY / boundsForModel.height;
+        const scaleZ = placement.size * placement.stretchZ / boundsForModel.height;
+        const model = source.clone(true);
+        const fit = new THREE.Group();
+        fit.scale.set(scaleX, scaleY, scaleZ);
+        fit.position.set(
+          -(boundsForModel.box.min.x + boundsForModel.box.max.x) * 0.5 * scaleX,
+          -boundsForModel.box.min.y * scaleY,
+          -(boundsForModel.box.min.z + boundsForModel.box.max.z) * 0.5 * scaleZ,
+        );
+        fit.add(model);
+        model.traverse((object) => {
+          if (!object.isMesh) return;
+          object.geometry = object.geometry.clone();
+          this._rockGeometries.add(object.geometry);
+          const tintMaterial = (material) => {
+            const variant = material.clone();
+            if (variant.color) variant.color.multiply(placement.tint);
+            if (typeof variant.metalness === 'number') variant.metalness = 0;
+            if (typeof variant.roughness === 'number') {
+              variant.roughness = THREE.MathUtils.clamp(0.92 + placement.roughnessDelta, 0.84, 1);
+            }
+            this._disposables.push(variant);
+            return variant;
+          };
+          object.material = Array.isArray(object.material)
+            ? object.material.map(tintMaterial)
+            : tintMaterial(object.material);
+          object.castShadow = true;
+          object.receiveShadow = true;
+        });
+        node.remove(fallback);
+        node.add(fit);
+
+        const actualRadius = Math.max(
+          placement.provisionalRadius,
+          boundsForModel.width * scaleX * 0.5,
+          boundsForModel.depth * scaleZ * 0.5,
+        );
+        node.userData.radius = actualRadius;
+        const obstacle = this.obstacles.find((item) => item.x === node.position.x && item.z === node.position.z);
+        if (obstacle) obstacle.r = actualRadius;
+      }
+    }).catch((error) => {
+      console.warn('Chargement des modèles de pierres impossible ; les cailloux de secours restent actifs.', error);
+    });
   }
 
   /** Touffe d'herbe haute : une poignée de brins fins penchés, fusionnés en un maillage. */

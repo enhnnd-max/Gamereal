@@ -5,7 +5,7 @@ Méthode : une étape à la fois. Chaque étape est déployée, puis on s'arrêt
 Le nouveau jeu est dans `web-new/` (JavaScript, sans étape de build ; Three.js sera ajouté en local à l étape 3).
 L'ancien export Godot est conservé dans `web/` (le site actuel, inchangé).
 
-- [ ] 3. Personnage 3D : modèle, options, aperçu
+- [x] 3. Personnage 3D : modèle, options, aperçu
 - [ ] 4. Création et personnalisation du personnage
 - [ ] 5. Le terrain : sol, route, clôture, forêt, ciel, herbe
 - [ ] 6. Monde jouable : joueur, caméra, joystick, collisions

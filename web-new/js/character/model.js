@@ -1,0 +1,685 @@
+// Personnage (port de character_model.gd) : maillage skinné player_rigged.glb coloré par surface,
+// visage et cheveux construits en code et accrochés à l'os de la tête. Il regarde vers +Z,
+// les pieds à y = 0, taille 1,2 m. Appeler update(delta) à chaque image.
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { clone as cloneRig } from 'three/addons/utils/SkeletonUtils.js';
+import { COLORS, sanitize } from './options.js';
+import { add, addBar, sphere, capsule, disc, cone, box, torus, arc, sector, star, heart, dome, domeBase } from './meshes.js';
+
+const FULL_SPEED = 3.4; // vitesse (m/s) quand walkAmount vaut 1
+const MODEL_URL = 'assets/models/player_rigged.glb';
+const ARM_DOWN = 1.30; // bras baissés depuis la pose en T (rad)
+const HEAD_Y = 1.065;
+const EYE_Y = 1.07;
+const EYE_X = 0.05;
+const MOUTH_Y = 1.0;
+const NOSE_Y = 1.03;
+const CHEEK_Y = 1.02;
+const CHEEK_X = 0.07;
+const EYE_UNIT = 0.5;
+const BROW_UNIT = 0.6;
+const MOUTH_UNIT = 0.6;
+const FACE_R = 0.095;
+const FACE_YS = [0.94, 0.96, 0.98, 1.0, 1.02, 1.04, 1.06, 1.08, 1.10, 1.12, 1.14, 1.16, 1.18];
+const FACE_ZS = [0.060, 0.079, 0.088, 0.095, 0.098, 0.099, 0.100, 0.098, 0.100, 0.099, 0.094, 0.085, 0.062];
+const EYE_SCALES = [0.85, 1.0, 1.2];
+const TOOL_GRIP = [0.0, -0.018, 0.035];
+const TOOL_REST_TILT = -75;
+const BONES = ['Hips', 'Spine', 'Spine1', 'Spine2', 'Neck', 'Head',
+  'LeftArm', 'LeftForeArm', 'LeftHand', 'RightArm', 'RightForeArm', 'RightHand',
+  'LeftUpLeg', 'LeftLeg', 'LeftFoot', 'RightUpLeg', 'RightLeg', 'RightFoot'];
+
+// Coups d'outil : angles du bras droit au début (wind) et à l'impact (hit), buste, outil, durées (s).
+const swing = (windX, hitX, windZ, hitZ, leanW, leanH, twistW, twistH, tiltW, tiltH, crouchW, crouchH, windT, hitT) =>
+  ({ windX, hitX, windZ, hitZ, leanW, leanH, twistW, twistH, tiltW, tiltH, crouchW, crouchH, windT, hitT });
+export const SWINGS = {
+  axe: swing(-2.55, -0.8, -0.12, 0, -0.10, 0.30, 0.25, -0.25, -20, -75, 0, 0.35, 0.2, 0.09),
+  pickaxe: swing(-2.7, -0.7, -0.12, 0, -0.14, 0.34, 0.25, -0.25, -20, -78, 0, 0.4, 0.24, 0.1),
+  shovel: swing(-1.75, -0.5, 0, 0, -0.04, 0.28, 0, 0, -35, -88, 0.2, 0.9, 0.2, 0.1),
+  hammer: swing(-2.3, -0.7, -0.1, 0, -0.08, 0.26, 0.2, -0.2, -25, -78, 0, 0.3, 0.18, 0.09),
+  grass_seed: swing(-0.9, -1.5, 0.35, -0.1, -0.04, 0.2, 0.2, -0.2, -75, -75, 0, 0.3, 0.16, 0.16),
+  scythe: swing(-1.3, -1.3, 1.1, -0.6, 0, 0.12, 0.5, -0.5, -60, -60, 0, 0.1, 0.22, 0.12),
+};
+
+const AXIS_X = new THREE.Vector3(1, 0, 0);
+const AXIS_Y = new THREE.Vector3(0, 1, 0);
+const AXIS_Z = new THREE.Vector3(0, 0, 1);
+const quat = (axis, a) => new THREE.Quaternion().setFromAxisAngle(axis, a);
+const { lerp, clamp, degToRad: rad } = THREE.MathUtils;
+const smooth = (a, b, x) => THREE.MathUtils.smoothstep(x, a, b);
+const sineInOut = (k) => -(Math.cos(Math.PI * k) - 1) / 2;
+const sineOut = (k) => Math.sin((k * Math.PI) / 2);
+const quadOut = (k) => 1 - (1 - k) * (1 - k);
+const quadIn = (k) => k * k;
+const backOut = (k) => 1 + 2.70158 * (k - 1) ** 3 + 1.70158 * (k - 1) ** 2;
+function bounceOut(k) {
+  const n = 7.5625; const d = 2.75;
+  if (k < 1 / d) return n * k * k;
+  if (k < 2 / d) return n * (k -= 1.5 / d) * k + 0.75;
+  if (k < 2.5 / d) return n * (k -= 2.25 / d) * k + 0.9375;
+  return n * (k -= 2.625 / d) * k + 0.984375;
+}
+
+/** Suite d'étapes jouées l'une après l'autre : { d: durée, ease, set(k), end() }. */
+function sequence(steps) {
+  let i = 0;
+  let t = 0;
+  return (delta) => {
+    t += delta;
+    while (i < steps.length) {
+      const s = steps[i];
+      const d = s.d || 0;
+      const k = d ? Math.min(1, t / d) : 1;
+      s.set?.((s.ease || ((x) => x))(k));
+      if (t < d) return false;
+      t -= d;
+      s.end?.();
+      i++;
+    }
+    return true;
+  };
+}
+
+let rigPromise = null;
+/** Charge le modèle une seule fois (à appeler avant de créer un CharacterModel). */
+export function loadCharacterAssets() {
+  rigPromise ||= new GLTFLoader().loadAsync(MODEL_URL).then((g) => { rig = g.scene; }, (e) => { rigPromise = null; throw e; });
+  return rigPromise;
+}
+let rig = null;
+
+const material = (color = '#ffffff', extra = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.9, metalness: 0, ...extra });
+const lens = (color, opacity) => material(color, { transparent: true, opacity, roughness: 0.2, side: THREE.DoubleSide, depthWrite: false });
+const group = (parent, pos = [0, 0, 0]) => {
+  const g = new THREE.Group();
+  g.position.set(...pos);
+  g.rotation.order = 'YXZ';
+  parent.add(g);
+  return g;
+};
+
+/** Profondeur (z) de la surface du visage au point (x, y). */
+function faceZ(x, y) {
+  const yy = clamp(y, FACE_YS[0], FACE_YS[FACE_YS.length - 1]);
+  let base = FACE_ZS[FACE_ZS.length - 1];
+  for (let i = 0; i < FACE_YS.length - 1; i++) {
+    if (yy <= FACE_YS[i + 1]) {
+      base = lerp(FACE_ZS[i], FACE_ZS[i + 1], (yy - FACE_YS[i]) / (FACE_YS[i + 1] - FACE_YS[i]));
+      break;
+    }
+  }
+  const ax = Math.min(Math.abs(x), FACE_R * 0.95);
+  return base - (FACE_R - Math.sqrt(FACE_R * FACE_R - ax * ax));
+}
+const faceYaw = (x) => Math.asin(Math.min(Math.abs(x) / FACE_R, 0.95)) * 0.85 * Math.sign(x);
+/** Position relative au centre de la tête d'un élément posé sur le visage. */
+const onFace = (x, y, depth) => [x, y - HEAD_Y, faceZ(x, y) + depth];
+
+export class CharacterModel extends THREE.Group {
+  constructor(appearance) {
+    super();
+    if (!rig) throw new Error('Appeler loadCharacterAssets() avant de créer un personnage.');
+    this.walkAmount = 0; // 0 = immobile, 1 = pleine vitesse
+    this.onPickupFinished = null;
+    this.onSwingHit = null;
+    this.onSwingFinished = null;
+    /** Fabrique d'un outil 3D : (toolId) => Object3D (branchée à l'étape 7). */
+    this.toolBuilder = null;
+    this._time = 0;
+    this._breath = 0;
+    this._blinkIn = 2.5;
+    this._blinkT = -1;
+    this._walkT = 0;
+    this._bounce = null;
+    this._pickup = null;
+    this._pickupPose = 0;
+    this._swing = null;
+    this._swingPose = 0;
+    this._swingParams = null;
+    this._toolId = '';
+    this._tool = null;
+    this._extra = []; // petites animations indépendantes
+    this._eyeNodes = [];
+    this._eyeScale = 1;
+    this._build();
+    this.apply(appearance);
+    this._animateLimbs(0);
+    this._head.position.copy(this._headOffset);
+  }
+
+  // --- Construction (une seule fois) -------------------------------------
+
+  _build() {
+    const double = { side: THREE.DoubleSide };
+    this.mats = {
+      skin: material(), hair: material(), eye: material('#ffffff', double), top: material(),
+      pants: material('#6F5B4B'), shoes: material('#8B6B52'), dark: material('#6B3B3B', double),
+      pupil: material('#1E1616'), white: material('#ffffff', { emissive: '#ffffff', emissiveIntensity: 0.7 }),
+      cheek: material(), brow: material('#ffffff', double), tongue: material('#F08A9B', double),
+      freckle: material(), frame: material('#ffffff', { roughness: 0.4, side: THREE.DoubleSide }),
+      lensClear: lens('#ffffff', 0.14), lensDark: lens('#14141f', 0.72), lensTint: lens('#ffffff', 0.55),
+    };
+
+    const body = this._body = group(this);
+    // Pilotes d'animation : stockent des angles, recopiés ensuite sur les os.
+    this._upper = new THREE.Object3D();
+    this._legL = new THREE.Object3D(); this._legR = new THREE.Object3D();
+    this._footL = new THREE.Object3D(); this._footR = new THREE.Object3D();
+    this._armL = new THREE.Object3D(); this._armR = new THREE.Object3D();
+
+    const instance = cloneRig(rig);
+    body.add(instance);
+    instance.updateMatrixWorld(true);
+
+    this._sleeveShort = [];
+    this._sleeveLong = [];
+    const paint = { Top: 'top', SleeveShort: 'top', SleeveLong: 'skin', Pants: 'pants', Shoes: 'shoes', Skin: 'skin' };
+    instance.traverse((o) => {
+      if (!o.isMesh) return;
+      const kind = o.material.name;
+      o.material = this.mats[paint[kind] || 'skin'];
+      o.castShadow = true;
+      o.receiveShadow = true;
+      o.frustumCulled = false; // la boîte englobante ne suit pas les os
+      if (kind === 'SleeveShort') this._sleeveShort.push(o);
+      if (kind === 'SleeveLong') this._sleeveLong.push(o);
+    });
+
+    this._bones = {};
+    for (const name of BONES) {
+      const bone = instance.getObjectByName(name);
+      if (bone) this._bones[name] = bone;
+    }
+    // Position de repos des os dans le repère du personnage.
+    const toLocal = instance.matrixWorld.clone().invert();
+    const restPos = (name) => new THREE.Vector3().setFromMatrixPosition(this._bones[name].matrixWorld).applyMatrix4(toLocal);
+    this._lateral = { Left: Math.sign(restPos('LeftArm').x) || 1, Right: Math.sign(restPos('RightArm').x) || -1 };
+    this._legRest = { Left: this._bones.LeftUpLeg.position.clone(), Right: this._bones.RightUpLeg.position.clone() };
+
+    this._headOffset = new THREE.Vector3(0, HEAD_Y, 0).sub(restPos('Head'));
+    this._head = group(this._bones.Head);
+
+    // Paume : repère « Y haut, Z devant » quand le bras pend.
+    this._grip = group(this._bones.RightHand, [0.045 * this._lateral.Right, 0, 0]);
+    this._grip.quaternion.setFromAxisAngle(AXIS_Z, this._lateral.Right * ARM_DOWN);
+
+    this._nose = group(this._head, [0, NOSE_Y - HEAD_Y, faceZ(0, NOSE_Y) + 0.004]);
+    add(this._nose, sphere(0.016), this.mats.skin, [0, 0, 0], [1, 0.9, 0.95]);
+    this._cheeks = group(this._head);
+    this._mouth = group(this._head);
+    this._brows = group(this._head);
+    this._glasses = group(this._head);
+    this._beard = group(this._head);
+    this._eyes = group(this._head);
+    this._hair = group(this._head);
+    this._hair.scale.set(0.355, 0.40, 0.355);
+  }
+
+  // --- Apparence ----------------------------------------------------------
+
+  apply(appearance) {
+    const a = sanitize(appearance);
+    const m = this.mats;
+    const color = (key) => new THREE.Color(COLORS[key][a[key]]);
+    // Les mélanges se font en sRGB, comme dans Godot.
+    const mix = (hexA, hexB, k) => {
+      const ca = new THREE.Color(hexA).convertLinearToSRGB();
+      return ca.lerp(new THREE.Color(hexB).convertLinearToSRGB(), k).convertSRGBToLinear();
+    };
+    const skin = COLORS.skin[a.skin];
+    const hair = COLORS.hair_color[a.hair_color];
+    m.skin.color.set(skin);
+    m.cheek.color.copy(mix(skin, COLORS.blush_color[a.blush_color], 0.45));
+    m.freckle.color.copy(mix(skin, '#000000', 0.32));
+    m.hair.color.set(hair);
+    m.brow.color.copy(mix(hair, '#000000', 0.25));
+    m.eye.color.copy(color('eye_color'));
+    m.top.color.copy(color('top_color'));
+    m.frame.color.copy(color('glasses_color'));
+    m.lensTint.color.copy(color('glasses_color'));
+    this._eyeScale = EYE_SCALES[a.eye_size];
+    this._buildHair(a.hair_style);
+    this._buildEyes(a.eye_style);
+    this._buildBrows(a.brow_style);
+    this._buildMouth(a.mouth_style);
+    this._buildCheeks(a.cheek_style);
+    this._buildGlasses(a.glasses_style);
+    this._buildBeard(a.beard_style);
+    this._nose.scale.set(...([[0.75, 0.75, 0.75], [1, 1, 1], [1.25, 1.25, 1.4], [1.5, 1.25, 1.1]][a.nose_style]));
+    // T-shirt : manches courtes ; pull : manches longues ; débardeur : bras nus.
+    for (const s of this._sleeveShort) s.material = a.top_style === 2 ? m.skin : m.top;
+    for (const s of this._sleeveLong) s.material = a.top_style === 1 ? m.top : m.skin;
+  }
+
+  _buildHair(style) {
+    const root = this._hair;
+    const m = this.mats.hair;
+    root.clear();
+    const cap = group(root, [0, 0.01, 0]);
+    cap.rotation.x = rad(-25);
+    add(cap, dome(0.345), m);
+    add(cap, domeBase(0.345), m);
+    if (![4, 5, 7].includes(style)) add(root, sphere(0.12), m, [0, 0.14, 0.27], [1.2, 0.45, 0.55]); // frange
+    switch (style) {
+      case 1: add(root, sphere(0.22), m, [0, -0.17, -0.2], [1.1, 1.3, 0.7]); break;
+      case 2: add(root, sphere(0.12), m, [0, 0.37, -0.06]); break;
+      case 3:
+        for (const side of [-1, 1]) add(root, capsule(0.075, 0.36), m, [side * 0.33, -0.12, -0.05]).rotation.z = rad(side * 12);
+        break;
+      case 4:
+        for (const d of [[0, 1, -0.2], [0.7, 0.7, -0.15], [-0.7, 0.7, -0.15], [0.97, 0.2, -0.1], [-0.97, 0.2, -0.1],
+          [0.5, 0.45, -0.75], [-0.5, 0.45, -0.75], [0, 0.3, -1]]) {
+          const p = new THREE.Vector3(...d).normalize().multiplyScalar(0.34);
+          add(root, sphere(0.10), m, [p.x, p.y + 0.01, p.z]);
+        }
+        break;
+      case 6: add(root, sphere(0.15), m, [0, 0.26, 0.17], [1.15, 0.55, 1.3]).rotation.x = rad(-15); break;
+      case 7:
+        for (const d of [[0, 1, 0], [0.5, 0.85, 0.1], [-0.5, 0.85, 0.1], [0.9, 0.45, 0], [-0.9, 0.45, 0],
+          [0, 0.8, 0.55], [0.5, 0.7, 0.5], [-0.5, 0.7, 0.5], [0, 0.8, -0.55], [0.6, 0.6, -0.5], [-0.6, 0.6, -0.5]]) {
+          const dir = new THREE.Vector3(...d).normalize();
+          add(root, cone(0.075, 0.2), m, [dir.x * 0.38, dir.y * 0.38 + 0.01, dir.z * 0.38]).quaternion.setFromUnitVectors(AXIS_Y, dir);
+        }
+        break;
+      case 8: add(root, sphere(0.16), m, [0.12, 0.2, 0.2], [1.5, 0.6, 0.9]).rotation.z = rad(-18); break;
+      case 9:
+        add(root, capsule(0.08, 0.5), m, [0, -0.12, -0.4]).rotation.x = rad(15);
+        add(root, sphere(0.06), m, [0, 0.11, -0.33]);
+        break;
+      case 10:
+        add(root, sphere(0.22), m, [0, -0.38, -0.22], [1.1, 1.55, 0.6]);
+        for (const side of [-1, 1]) add(root, sphere(0.12), m, [side * 0.3, -0.2, -0.05], [0.5, 1.6, 0.8]);
+        break;
+      default: break;
+    }
+  }
+
+  _buildBeard(style) {
+    this._beard.clear();
+    if (style <= 0) return;
+    const tufts = []; // [x, y, rayon, échelle x, échelle y]
+    if (style === 1 || style === 3) for (const s of [-1, 1]) tufts.push([s * 0.017, 1.018, 0.013, 1.5, 0.7]);
+    if (style === 2) tufts.push([0, 0.972, 0.016, 1.1, 1.3], [0, 0.955, 0.013, 1, 1]);
+    if (style === 3) {
+      tufts.push([0, 0.962, 0.024, 1.4, 0.95]);
+      for (const s of [-1, 1]) {
+        tufts.push([s * 0.03, 0.968, 0.02, 1.2, 1], [s * 0.055, 0.985, 0.02, 1, 1.1], [s * 0.075, 1.0, 0.02, 0.8, 1.3],
+          [s * 0.088, 1.022, 0.017, 0.7, 1.4], [s * 0.096, 1.045, 0.014, 0.6, 1.2]);
+      }
+    }
+    for (const [x, y, r, sx, sy] of tufts) {
+      add(this._beard, sphere(r), this.mats.hair, onFace(x, y, 0.003), [sx, sy, 0.55]).rotation.y = faceYaw(x);
+    }
+  }
+
+  _eyeUnit() { return EYE_UNIT * this._eyeScale; }
+
+  _buildEyes(style) {
+    const { eye, white, pupil } = this.mats;
+    this._eyes.clear();
+    this._eyeNodes = [];
+    const glint = (g, r, pos) => add(g, sphere(r), white, pos, [1, 1, 0.6]);
+    [-1, 1].forEach((side, i) => {
+      const x = side * EYE_X;
+      const g = group(this._eyes, onFace(x, EYE_Y, -0.002));
+      g.rotation.y = faceYaw(x);
+      g.scale.setScalar(this._eyeUnit());
+      this._eyeNodes.push(g);
+      const st = style === 9 ? (i === 0 ? 1 : 2) : style; // clin d'œil
+      switch (st) {
+        case 0:
+          add(g, sphere(0.045), eye, [0, 0, 0], [1, 1.3, 0.5]);
+          glint(g, 0.014, [0.014, 0.024, 0.02]);
+          break;
+        case 1:
+          add(g, sphere(0.058), eye, [0, 0, 0], [1, 1.25, 0.5]);
+          add(g, sphere(0.032), pupil, [0, -0.004, 0.016], [1, 1.25, 0.5]);
+          glint(g, 0.017, [0.018, 0.028, 0.026]);
+          glint(g, 0.009, [-0.016, -0.022, 0.026]);
+          break;
+        case 2: add(g, arc(0.05, 0.017, 25, 155), eye, [0, -0.025, 0.012]); break;
+        case 3: add(g, arc(0.05, 0.017, 205, 335), eye, [0, 0.025, 0.012]); break;
+        case 4:
+          add(g, sphere(0.068), eye, [0, 0, 0], [1, 1.18, 0.5]);
+          add(g, sphere(0.041), pupil, [0, -0.006, 0.018], [1, 1.18, 0.5]);
+          glint(g, 0.022, [0.02, 0.032, 0.03]);
+          glint(g, 0.011, [-0.02, -0.03, 0.03]);
+          break;
+        case 5:
+          add(g, star(0.068, 0.03), eye, [0, 0, 0.012]);
+          glint(g, 0.011, [0.012, 0.012, 0.02]);
+          break;
+        case 6:
+          add(g, heart(0.062), eye, [0, 0, 0.012]);
+          glint(g, 0.011, [-0.02, 0.016, 0.02]);
+          break;
+        case 7:
+          add(g, sphere(0.05), eye, [0, 0, 0], [1, 1.25, 0.5]);
+          add(g, sphere(0.027), pupil, [0, -0.004, 0.014], [1, 1.25, 0.5]);
+          glint(g, 0.014, [0.014, 0.024, 0.022]);
+          addBar(g, [side * 0.042, 0.045, 0.01], [side * 0.078, 0.06, 0.01], 0.0055, pupil);
+          addBar(g, [side * 0.05, 0.026, 0.01], [side * 0.088, 0.034, 0.01], 0.0055, pupil);
+          addBar(g, [side * 0.036, 0.058, 0.01], [side * 0.058, 0.088, 0.01], 0.0055, pupil);
+          break;
+        default:
+          add(g, sector(0.05, 180, 360), eye, [0, 0.012, 0.012]);
+          glint(g, 0.011, [0.014, -0.014, 0.02]);
+          addBar(g, [-0.054, 0.012, 0.014], [0.054, 0.012, 0.014], 0.006, pupil);
+      }
+    });
+  }
+
+  _buildBrows(style) {
+    this._brows.clear();
+    if (style >= 5) return;
+    const m = this.mats.brow;
+    for (const side of [-1, 1]) {
+      const x = side * EYE_X;
+      const g = group(this._brows, onFace(x, EYE_Y + 0.052, 0.003));
+      g.rotation.y = faceYaw(x);
+      g.scale.setScalar(BROW_UNIT);
+      if (style === 0) add(g, arc(0.14, 0.011, 72, 108, 8), m, [0, -0.13, 0]);
+      else if (style === 1) add(g, arc(0.14, 0.024, 70, 110, 8), m, [0, -0.13, 0]);
+      else if (style === 2) add(g, arc(0.07, 0.012, 42, 138, 10), m, [0, -0.047, 0]);
+      else if (style === 3) addBar(g, [-side * 0.04, 0.014, 0], [side * 0.04, -0.012, 0], 0.0065, m);
+      else addBar(g, [-side * 0.04, -0.012, 0], [side * 0.04, 0.014, 0], 0.0065, m);
+    }
+  }
+
+  _buildMouth(style) {
+    const { dark, tongue } = this.mats;
+    this._mouth.clear();
+    const g = group(this._mouth, [0, MOUTH_Y - HEAD_Y, faceZ(0, MOUTH_Y) + 0.002]);
+    g.scale.setScalar(MOUTH_UNIT);
+    switch (style) {
+      case 0: add(g, arc(0.045, 0.012, 215, 325), dark); break;
+      case 1:
+        add(g, sector(0.052, 180, 360), dark, [0, 0.012, 0]);
+        add(g, sphere(0.022), tongue, [0, -0.032, 0.002], [1.4, 0.75, 0.1]);
+        break;
+      case 2: add(g, sphere(0.017), dark, [0, -0.018, 0], [1, 1.25, 0.1]); break;
+      case 3: add(g, arc(0.1, 0.012, 252, 288, 6), dark, [0, 0.085, 0]); break;
+      case 4:
+        add(g, arc(0.022, 0.011, 185, 355, 10), dark, [-0.021, 0, 0]);
+        add(g, arc(0.022, 0.011, 185, 355, 10), dark, [0.021, 0, 0]);
+        break;
+      case 5:
+        add(g, arc(0.045, 0.012, 215, 325), dark);
+        add(g, sphere(0.021), tongue, [0.012, -0.05, 0.004], [1, 1.3, 0.12]);
+        break;
+      default: add(g, arc(0.045, 0.012, 35, 145), dark, [0, -0.068, 0]);
+    }
+  }
+
+  _buildCheeks(style) {
+    this._cheeks.clear();
+    for (const side of [-1, 1]) {
+      if (style === 0 || style === 1) {
+        const big = style === 1;
+        const x = side * CHEEK_X;
+        add(this._cheeks, sphere(big ? 0.027 : 0.022), this.mats.cheek, onFace(x, CHEEK_Y, -0.003),
+          [big ? 1.45 : 1.2, 0.85, 0.3]).rotation.y = faceYaw(x);
+      } else if (style === 2) {
+        for (const [px, py] of [[0.035, -0.035], [0.05, -0.03], [0.045, -0.052], [0.06, -0.047], [0.025, -0.047], [0.055, -0.065]]) {
+          const x = side * (0.03 + px * 0.9);
+          add(this._cheeks, sphere(0.006), this.mats.freckle, onFace(x, 1.03 + py * 0.6, 0.001), [1, 1, 0.3]).rotation.y = faceYaw(x);
+        }
+      }
+    }
+  }
+
+  _buildGlasses(style) {
+    this._glasses.clear();
+    if (style === 0) return;
+    const { frame, lensClear, lensDark, lensTint } = this.mats;
+    const yy = EYE_Y - HEAD_Y;
+    const zf = faceZ(EYE_X, EYE_Y) + 0.012;
+    for (const side of [-1, 1]) {
+      const g = group(this._glasses, [side * EYE_X, yy, zf]);
+      g.rotation.y = faceYaw(side * EYE_X) * 0.8;
+      g.scale.setScalar(0.5);
+      if (style === 1 || style === 3) {
+        add(g, torus(0.056, 0.068), frame);
+        add(g, disc(0.062, 0.003), style === 3 ? lensDark : lensClear).rotation.x = Math.PI / 2;
+      } else if (style === 2) {
+        const hw = 0.06; const hh = 0.048;
+        const pts = [[-hw, hh, 0], [hw, hh, 0], [hw, -hh, 0], [-hw, -hh, 0]];
+        pts.forEach((p, k) => {
+          addBar(g, p, pts[(k + 1) % 4], 0.0065, frame);
+          add(g, sphere(0.0065), frame, p);
+        });
+        add(g, box(hw * 2, hh * 2, 0.003), lensClear);
+      } else {
+        add(g, heart(0.075), lensTint, [0, 0.004, 0]);
+      }
+    }
+    addBar(this._glasses, [-0.022, yy + 0.008, zf], [0.022, yy + 0.008, zf], 0.003, frame);
+    for (const side of [-1, 1]) {
+      addBar(this._glasses, [side * (EYE_X + 0.034), yy + 0.004, zf - 0.006], [side * 0.112, yy, -0.01], 0.003, frame);
+    }
+  }
+
+  // --- Actions ------------------------------------------------------------
+
+  /** Petit saut joyeux. */
+  bounce() {
+    this._body.position.y = 0;
+    this._bounce = sequence([
+      { d: 0.12, ease: quadOut, set: (k) => { this._body.position.y = 0.07 * k; } },
+      { d: 0.25, ease: bounceOut, set: (k) => { this._body.position.y = 0.07 * (1 - k); } },
+    ]);
+  }
+
+  /** Le bras descend vers l'objet, le saisit, puis le ramène à la poche. */
+  playPickup(item, itemId) {
+    if (this._pickup || !item) return;
+    this._pickupPose = 0;
+    const pose = (from, to, d) => ({ d, ease: sineInOut, set: (k) => { this._pickupPose = lerp(from, to, k); } });
+    let base = null;
+    this._pickup = sequence([
+      { ...pose(0, 1, 0.34), end: () => {
+        this.updateMatrixWorld(true);
+        this._grip.attach(item);
+        const from = item.position.clone();
+        const to = new THREE.Vector3(0, -0.02, 0.035);
+        this._extra.push(sequence([{ d: 0.12, ease: sineOut, set: (k) => item.position.lerpVectors(from, to, k) }]));
+      } },
+      pose(1, 2, 0.36),
+      { d: 0.08 },
+      { d: 0.18, set: (k) => { base ||= item.scale.clone(); item.scale.copy(base).multiplyScalar(1 - k); } },
+      { ...pose(2, 0, 0.25), end: () => {
+        item.removeFromParent();
+        this._pickup = null;
+        this._pickupPose = 0;
+        this.onPickupFinished?.(itemId);
+      } },
+    ]);
+  }
+
+  /** Met un outil en main (ou le range avec ""). */
+  setTool(toolId, animate = true) {
+    if (toolId === this._toolId) return;
+    this._toolId = toolId;
+    const old = this._tool;
+    this._tool = null;
+    if (old) {
+      if (animate) {
+        const s = old.scale.x;
+        this._extra.push(sequence([{ d: 0.14, ease: quadIn, set: (k) => old.scale.setScalar(s * (1 - k)), end: () => old.removeFromParent() }]));
+      } else old.removeFromParent();
+    }
+    if (!toolId || !this.toolBuilder) return;
+    const pivot = group(this._grip, TOOL_GRIP);
+    pivot.rotation.x = rad(TOOL_REST_TILT);
+    pivot.add(this.toolBuilder(toolId));
+    this._tool = pivot;
+    if (animate) {
+      pivot.scale.setScalar(0);
+      this._extra.push(sequence([{ d: 0.08 }, { d: 0.32, ease: backOut, set: (k) => pivot.scale.setScalar(k) }]));
+      this.bounce();
+    }
+  }
+
+  /** Un coup d'outil. Renvoie false si on ne peut pas frapper. */
+  playSwing(toolId) {
+    if (this._swing || this._pickup || !this._tool) return false;
+    const p = this._swingParams = SWINGS[toolId] || SWINGS.axe;
+    this._swingPose = 0;
+    const pose = (from, to, d, ease) => ({ d, ease, set: (k) => { this._swingPose = lerp(from, to, k); } });
+    this._swing = sequence([
+      pose(0, 1, p.windT, sineOut),
+      { ...pose(1, 2, p.hitT, quadIn), end: () => this.onSwingHit?.() },
+      { d: 0.08 },
+      { ...pose(2, 3, 0.26, sineInOut), end: () => {
+        this._swing = null;
+        this._swingPose = 0;
+        this.onSwingFinished?.();
+      } },
+    ]);
+    return true;
+  }
+
+  // --- Animation ------------------------------------------------------------
+
+  update(delta) {
+    this._time += delta;
+    this._breath = Math.sin(this._time * 2.2);
+    this._pickup?.(delta);
+    this._swing?.(delta);
+    if (this._bounce?.(delta)) this._bounce = null;
+    this._extra = this._extra.filter((step) => !step(delta));
+    this._updateBlink(delta);
+    this._animateLimbs(delta);
+    const run = smooth(0.5, 0.9, this.walkAmount);
+    const move = smooth(0, 0.3, this.walkAmount);
+    const bob = 0.006 * this._breath + Math.sin(this._walkT * 2 - 1.2) * lerp(0.008, 0.018, run) * move;
+    this._head.position.copy(this._headOffset).y += bob;
+  }
+
+  _updateBlink(delta) {
+    if (this._blinkT < 0) {
+      this._blinkIn -= delta;
+      if (this._blinkIn <= 0) this._blinkT = 0;
+      return;
+    }
+    this._blinkT += delta;
+    const k = 1 - 0.92 * Math.sin(clamp(this._blinkT / 0.16, 0, 1) * Math.PI);
+    const u = this._eyeUnit();
+    for (const e of this._eyeNodes) e.scale.set(u, u * k, u);
+    if (this._blinkT >= 0.16) {
+      this._blinkT = -1;
+      this._blinkIn = 2 + Math.random() * 3;
+      for (const e of this._eyeNodes) e.scale.setScalar(u);
+    }
+  }
+
+  // Marche et course style Animal Crossing ; rotation.x négative = membre vers l'avant.
+  _animateLimbs(delta) {
+    const w = this.walkAmount;
+    const move = smooth(0, 0.3, w);
+    const run = smooth(0.5, 0.9, w);
+    if (w > 0.01) {
+      const stride = lerp(0.42, 0.80, run);
+      this._walkT = (this._walkT + (delta * Math.PI * Math.max(w * FULL_SPEED, 1)) / stride) % (Math.PI * 2);
+    } else this._walkT = 0;
+    const sn = Math.sin(this._walkT);
+    const cs = Math.cos(this._walkT);
+
+    const legSwing = lerp(0.55, 0.95, run) * move;
+    const lift = lerp(0.045, 0.11, run) * move;
+    const angleL = -sn * legSwing;
+    const angleR = sn * legSwing;
+    this._legL.rotation.x = angleL;
+    this._legR.rotation.x = angleR;
+    this._legL.position.y = Math.max(0, cs) * lift;
+    this._legR.position.y = Math.max(0, -cs) * lift;
+    this._footL.rotation.x = -angleL * 0.7 + Math.max(0, cs) * 0.5 * run * move;
+    this._footR.rotation.x = -angleR * 0.7 + Math.max(0, -cs) * 0.5 * run * move;
+
+    const armSwing = lerp(0.55, 0.9, run) * move;
+    const idle = (1 - move) * 0.03;
+    this._armL.rotation.x = sn * armSwing + 0.25 * run + Math.sin(this._time * 1.3) * idle;
+    let rx = -sn * armSwing + 0.25 * run + Math.sin(this._time * 1.3 + 1.2) * idle;
+    const spread = (0.10 + 0.28 * run) * move;
+    this._armL.rotation.z = -spread;
+    let rz = spread;
+    let crouch = 0;
+    if (this._pickup) {
+      const p = this._pickupPose;
+      if (p <= 1) {
+        rx = lerp(rx, -1.18, p);
+        rz = lerp(rz, 0.06, p);
+        crouch = p;
+      } else {
+        const tuck = p - 1;
+        rx = lerp(-1.18, -0.48, tuck);
+        rz = lerp(0.06, -0.82, tuck);
+        crouch = 1 - tuck;
+      }
+    }
+    let lean = 0;
+    let twist = 0;
+    let tilt = TOOL_REST_TILT;
+    if (this._swing) {
+      const s = this._swingParams;
+      const pose = this._swingPose;
+      // Trois phases : armer, frapper, revenir.
+      const phase = pose <= 1 ? 0 : pose <= 2 ? 1 : 2;
+      const k = pose - phase;
+      const rest = { x: rx, z: rz, lean: 0, twist: 0, tilt: TOOL_REST_TILT, crouch: 0 };
+      const wind = { x: s.windX, z: s.windZ, lean: s.leanW, twist: s.twistW, tilt: s.tiltW, crouch: s.crouchW };
+      const hit = { x: s.hitX, z: s.hitZ, lean: s.leanH, twist: s.twistH, tilt: s.tiltH, crouch: s.crouchH };
+      const [from, to] = [[rest, wind], [wind, hit], [hit, rest]][phase];
+      rx = lerp(from.x, to.x, k);
+      rz = lerp(from.z, to.z, k);
+      lean = lerp(from.lean, to.lean, k);
+      twist = lerp(from.twist, to.twist, k);
+      tilt = lerp(from.tilt, to.tilt, k);
+      crouch = Math.max(crouch, lerp(from.crouch, to.crouch, k));
+    }
+    if (this._tool) this._tool.rotation.x = rad(tilt);
+    this._armR.rotation.x = rx;
+    this._armR.rotation.z = rz;
+
+    const body = this._body;
+    const walkY = -0.59 * (1 - Math.cos(angleL));
+    const runY = Math.abs(sn) * 0.085 - 0.025;
+    if (!this._bounce) body.position.y = lerp(walkY, runY, run) * move - 0.075 * crouch;
+    const squash = (1 - Math.abs(sn)) * 0.05 * run * move;
+    body.scale.set(1 + squash * 0.6, 1 - squash, 1 + squash * 0.6);
+    body.rotation.x = lerp(0.04, 0.17, run) * move + 0.12 * crouch + lean;
+    body.rotation.z = sn * lerp(0.055, 0.035, run) * move;
+    this._upper.rotation.y = -sn * lerp(0.10, 0.18, run) * move + twist;
+    this._head.rotation.x = -0.08 * run * move;
+    this._head.rotation.z = -sn * 0.035 * move;
+    this._applyRigPose();
+  }
+
+  // Les os n'ont aucune rotation de repos : on tourne directement autour des axes du personnage.
+  _applyRigPose() {
+    const set = (name, q) => this._bones[name]?.quaternion.copy(q);
+    for (const side of ['Left', 'Right']) {
+      const arm = side === 'Left' ? this._armL : this._armR;
+      const lat = this._lateral[side];
+      const out = Math.max(-lat * arm.rotation.z, -0.6);
+      const phi = -lat * (ARM_DOWN - out);
+      set(`${side}Arm`, quat(AXIS_X, arm.rotation.x).multiply(quat(AXIS_Z, phi)));
+      const bend = Math.min(0, arm.rotation.x * 0.22);
+      set(`${side}ForeArm`, quat(AXIS_Z, -phi).multiply(quat(AXIS_X, bend)).multiply(quat(AXIS_Z, phi)));
+    }
+    for (const [side, leg, foot] of [['Left', this._legL, this._footL], ['Right', this._legR, this._footR]]) {
+      set(`${side}UpLeg`, quat(AXIS_X, leg.rotation.x));
+      this._bones[`${side}UpLeg`].position.copy(this._legRest[side]).y += leg.position.y;
+      set(`${side}Leg`, quat(AXIS_X, Math.max(0, foot.rotation.x)));
+      set(`${side}Foot`, quat(AXIS_X, foot.rotation.x * 0.35));
+    }
+    set('Spine1', quat(AXIS_X, this._body.rotation.x * 0.25));
+    set('Spine2', quat(AXIS_Y, this._upper.rotation.y).multiply(quat(AXIS_X, this._breath * 0.012)));
+  }
+
+  /** Libère les matériaux propres à ce personnage (les formes sont partagées). */
+  dispose() {
+    Object.values(this.mats).forEach((m) => m.dispose());
+  }
+}

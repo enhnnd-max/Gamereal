@@ -4,10 +4,13 @@ import { createScreen, goto } from '../scenes.js';
 import { C, el, label, icon, makeBackButton, makeIconButton, makeCard, openModal, dashedBorder, pressable } from '../ui.js';
 import { save, SLOT_COUNT } from '../save.js';
 import { formatBirthday } from '../game_info.js';
+import { createPreview } from '../character/preview.js';
 
 export function playMenu() {
   const { root, content } = createScreen(C.BG);
   let modal = null;
+  let previews = [];
+  const dropPreviews = () => { previews.forEach((v) => v.destroy()); previews = []; };
   const back = () => {
     if (modal) { modal.close(); modal = null; return; }
     goto('main_menu');
@@ -25,6 +28,7 @@ export function playMenu() {
   box.appendChild(backBtn);
 
   function refresh() {
+    dropPreviews();
     row.innerHTML = '';
     for (let i = 0; i < SLOT_COUNT; i++) {
       const data = save.get(i);
@@ -50,9 +54,10 @@ export function playMenu() {
       position: 'relative', width: '500px', height: '520px', background: C.CARD, border: '6px solid rgba(255,255,255,.95)',
       borderRadius: '48px', boxShadow: `0 10px 0 1px ${C.CREAM_LIP}`, padding: '22px', gap: '4px', alignItems: 'center', flex: 'none',
     }));
-    // Aperçu du personnage : branché à l'étape 3 (modèle 3D).
     const preview = el('div', '', { flex: 1, minHeight: '240px', width: '100%' });
-    preview.dataset.preview = String(i);
+    const view = createPreview({ bgColor: C.CARD, antialias: false, shadows: false, startYaw: 0.3, camDistance: 2.7, appearance: data.appearance });
+    previews.push(view);
+    preview.appendChild(view.element);
     b.appendChild(preview);
     const name = label(String(data.name), 54, C.TEXT, 'display');
     Object.assign(name.style, { whiteSpace: 'normal', width: '420px', textAlign: 'center', wordBreak: 'break-all' });
@@ -88,5 +93,5 @@ export function playMenu() {
   }
 
   refresh();
-  return { root, onBack: back };
+  return { root, onBack: back, destroy: dropPreviews };
 }

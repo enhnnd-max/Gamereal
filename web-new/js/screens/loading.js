@@ -2,6 +2,7 @@
 import { createScreen, goto, has } from '../scenes.js';
 import { C, el, label, icon } from '../ui.js';
 import { audio } from '../audio.js';
+import { loadCharacterAssets } from '../character/model.js';
 
 const FILL_SPEED = 1.5;
 const LIGHT = '#F3EBDD';
@@ -39,6 +40,7 @@ export function loadingScreen() {
     () => document.fonts.load('700 40px Nunito'),
     () => audio.preload('pocket', 'assets/audio/pocket.mp3'),
     () => audio.preload('wind', 'assets/audio/wind.mp3'),
+    () => loadCharacterAssets(),
   ];
   let done = 0;
   let failed = false;

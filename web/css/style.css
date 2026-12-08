@@ -1,0 +1,48 @@
+@font-face{font-family:"Fredoka";src:url("../assets/fonts/Fredoka.woff2") format("woff2");font-weight:300 700;font-display:block}
+@font-face{font-family:"Nunito";src:url("../assets/fonts/Nunito.woff2") format("woff2");font-weight:200 1000;font-display:block}
+
+:root{
+  --bg:#F1E8D6;--card:#FDF8EE;--dot:#F0E6CF;--section:#FFFEFA;--text:#5A3F2B;--text-soft:#8A7355;
+  --green:#2E9C78;--green-fill:#3DB08C;--yellow:#FFD966;--yellow-lip:#E8B63A;
+  --blue:#BFE6F7;--blue-lip:#8CC7E3;--pink:#FFC6D6;--pink-lip:#E08AA5;
+  --cream-btn:#FFFDF8;--cream-lip:#E6D3A6;--beige:#EADFC4;--dash:#CDAF84;--dark-bg:#34332F;
+  --s:1;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--dark-bg);overscroll-behavior:none;touch-action:none}
+body{font-family:"Nunito",system-ui,sans-serif;font-weight:600;font-size:40px;color:var(--text)}
+
+/* Scène de 1920x1080 mise à l'échelle ; elle s'étend (comme « expand » dans Godot) pour remplir l'écran. */
+#stage{position:fixed;left:0;top:0;width:calc(100vw / var(--s));height:calc(100vh / var(--s));transform:scale(var(--s));transform-origin:0 0;overflow:hidden}
+#screen{position:absolute;inset:0}
+#fade{position:absolute;inset:0;background:var(--bg);opacity:0;pointer-events:none;z-index:100}
+
+.screen{position:absolute;inset:0}
+.screen>.bg{position:absolute;inset:0}
+.screen>.content{position:absolute;inset:0;
+  padding:calc(50px + env(safe-area-inset-top) / var(--s)) calc(60px + env(safe-area-inset-right) / var(--s)) calc(50px + env(safe-area-inset-bottom) / var(--s)) calc(60px + env(safe-area-inset-left) / var(--s));
+  display:flex;flex-direction:column;opacity:0;transform:scale(.985);transition:opacity .3s cubic-bezier(.215,.61,.355,1),transform .3s cubic-bezier(.215,.61,.355,1)}
+.screen.in>.content{opacity:1;transform:none}
+
+.center{flex:1;display:flex;align-items:center;justify-content:center}
+.vbox{display:flex;flex-direction:column}
+.hbox{display:flex;flex-direction:row;align-items:center}
+
+.label{line-height:1.25;white-space:nowrap}
+.f-display{font-family:"Fredoka",sans-serif;font-weight:700}
+.f-display-spaced{font-family:"Fredoka",sans-serif;font-weight:700;letter-spacing:5px}
+.f-body{font-weight:600}
+.f-body-bold{font-weight:700}
+.f-body-spaced{font-weight:700;letter-spacing:5px}
+
+/* Boutons « bonbon » : fond plein, anneau blanc, lèvre colorée dessous. */
+.candy{position:relative;display:flex;align-items:center;justify-content:center;gap:16px;border:4px solid rgba(255,255,255,.95);
+  background:var(--c);box-shadow:0 8px 0 1px var(--lip);color:var(--text);cursor:pointer;font:inherit;padding:0;
+  transition:transform .22s cubic-bezier(.34,1.56,.64,1),filter .1s}
+.candy:hover{filter:brightness(1.04)}
+.candy:active{transform:scale(.95);filter:brightness(.96);box-shadow:0 3px 0 1px var(--lip);transition:transform .08s ease-out,filter .1s}
+.candy svg{flex:none;display:block}
+
+.pill{border-radius:999px}
+
+#rotate{display:none;position:fixed;inset:0;z-index:1000;background:var(--dark-bg);color:#F3EBDD;align-items:center;justify-content:center;text-align:center;font-family:"Fredoka",sans-serif;font-weight:600;font-size:26px;line-height:1.4}

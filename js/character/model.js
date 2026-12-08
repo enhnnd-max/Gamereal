@@ -183,7 +183,7 @@ export class CharacterModel extends THREE.Group {
   _build() {
     const double = { side: THREE.DoubleSide };
     this.mats = {
-      skin: material(), hair: material(), eye: material('#ffffff', double), top: material(),
+      skin: material(), hair: material(), eye: material('#ffffff', double), top: material(), topShadow: material(),
       pants: material('#6F5B4B'), shoes: material('#8B6B52'), dark: material('#6B3B3B', double),
       pupil: material('#1E1616'), white: material('#ffffff', { emissive: '#ffffff', emissiveIntensity: 0.7 }),
       cheek: material(), brow: material('#ffffff', double), tongue: material('#F08A9B', double),
@@ -265,7 +265,11 @@ export class CharacterModel extends THREE.Group {
     m.hair.color.set(hair);
     m.brow.color.copy(mix(hair, '#000000', 0.25));
     m.eye.color.copy(color('eye_color'));
-    m.top.color.copy(color('top_color'));
+    const topColor = color('top_color');
+    m.top.color.copy(topColor);
+    m.top.roughness = a.top_style === 1 ? 1 : 0.86; // le pull est plus mat qu'un t-shirt
+    m.topShadow.color.copy(topColor).offsetHSL(0, -0.02, -0.10);
+    m.topShadow.roughness = 1;
     m.frame.color.copy(color('glasses_color'));
     m.lensTint.color.copy(color('glasses_color'));
     this._eyeScale = EYE_SCALES[a.eye_size];
@@ -277,9 +281,9 @@ export class CharacterModel extends THREE.Group {
     this._buildGlasses(a.glasses_style);
     this._buildBeard(a.beard_style);
     this._nose.scale.set(...([[0.75, 0.75, 0.75], [1, 1, 1], [1.25, 1.25, 1.4], [1.5, 1.25, 1.1]][a.nose_style]));
-    // T-shirt : manches courtes ; pull : manches longues ; débardeur : bras nus.
+    // T-shirt : manches courtes ; pull : manches longues avec une teinte d'ombre ; débardeur : bras nus.
     for (const s of this._sleeveShort) s.material = a.top_style === 2 ? m.skin : m.top;
-    for (const s of this._sleeveLong) s.material = a.top_style === 1 ? m.top : m.skin;
+    for (const s of this._sleeveLong) s.material = a.top_style === 1 ? m.topShadow : m.skin;
   }
 
   _buildHair(style) {

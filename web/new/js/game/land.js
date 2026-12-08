@@ -1,0 +1,518 @@
+// Le terrain acheté (port de land.gd) : une route en bas de l'écran, une grande forêt de l'autre côté,
+// et ton terrain clôturé, envahi d'arbres, de hautes herbes et de gros cailloux.
+// La caméra regarde vers -Z au départ : le terrain s'étend vers le haut de l'écran.
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+
+export const PLAYER_RADIUS = 0.28;
+export const ROAD_HALF = 3.6; // demi-largeur de la chaussée
+export const FENCE_Z = -6.0; // clôture côté route
+export const PLOT_X = 22.0; // demi-largeur du terrain
+export const PLOT_BACK = -46.0; // fond du terrain
+export const GATE_HALF = 2.6; // demi-largeur du portail
+const BOUND_X = 60.0;
+const ROAD_EDGE = 5.4; // limite praticable de chaque côté de la route
+export const SPAWN = new THREE.Vector3(0, 0, -8); // juste derrière le portail
+const SPAWN_CLEAR = { x: -3.2, y: -18.0, w: 6.4, h: 12.0 }; // allée dégagée devant l'entrée
+const GROUND_SIZE = 1600;
+
+// Carte du sol du terrain (une case = 1 m) : 0 = rien, 0.25 = labouré, 0.5 -> 1.0 = le gazon germe puis pousse.
+export const SOIL_X0 = -22;
+export const SOIL_Z0 = -46;
+export const SOIL_W = 44;
+export const SOIL_H = 40;
+
+/** Les trois boules d'un feuillu : (taille, hauteur). */
+const CANOPY_CORES = [
+  [[0.66, 0.62, 0.68], 3.48],
+  [[0.97, 0.69, 0.98], 2.94],
+  [[1.16, 0.66, 1.18], 2.37],
+];
+
+const NOISE_GLSL = /* glsl */ `
+float hash(vec2 p) {
+  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+}
+float noise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
+    mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+`;
+
+// Couleurs en linéaire, comme dans le shader Godot. Si tu changes les mesures plus haut, change aussi ce shader.
+const GROUND_GLSL = /* glsl */ `
+vec3 groundColor(vec2 p) {
+  vec3 col = mix(vec3(0.49, 0.62, 0.22), vec3(0.63, 0.69, 0.25), smoothstep(0.35, 0.75, noise(p * 0.28)));
+  vec2 g = p / 0.36;
+  g.x += mod(floor(g.y), 2.0) * 0.5;
+  vec2 cell = floor(g);
+  vec2 f = fract(g) - 0.5;
+  float up = hash(cell + 7.0) > 0.5 ? 1.0 : -1.0;
+  f.y *= up;
+  float tri = step(-0.28, f.y) * step(abs(f.x) * 1.7 + f.y, 0.28);
+  float density = noise(p * 0.55 + 11.0);
+  float pick = hash(cell);
+  col = mix(col, vec3(0.72, 0.76, 0.31), tri * step(pick, density * 0.7));
+  col = mix(col, vec3(0.41, 0.55, 0.20), tri * step(0.9, pick));
+  // Ton terrain : végétation plus sauvage, un peu plus sombre.
+  float inside = step(-22.0, p.x) * step(p.x, 22.0) * step(-46.0, p.y) * step(p.y, -6.0);
+  col = mix(col, col * vec3(0.78, 0.88, 0.70), inside);
+  // Terre labourée et gazon semé : la carte du sol change la texture du terrain (bords irréguliers).
+  vec2 wob = (vec2(noise(p * 2.3), noise(p * 2.3 + 9.0)) - 0.5) * 0.3;
+  vec2 q = p + wob - vec2(-22.0, -46.0);
+  vec2 suv = q / vec2(44.0, 40.0);
+  float soil = (suv.x < 0.0 || suv.y < 0.0 || suv.x > 1.0 || suv.y > 1.0) ? 0.0 : texture2D(soilMap, suv).r;
+  soil *= inside;
+  float tilled = step(0.1, soil);
+  float furrow = smoothstep(0.30, 0.5, abs(fract(p.y * 3.2) - 0.5));
+  vec3 soilCol = mix(vec3(0.43, 0.29, 0.17), vec3(0.52, 0.36, 0.22), noise(p * 5.0));
+  soilCol = mix(soilCol, soilCol * 0.72, furrow);
+  col = mix(col, soilCol, tilled);
+  float cover = step(noise(p * 7.0) * 0.8 + 0.1, smoothstep(0.4, 0.95, soil));
+  vec3 lawnCol = mix(vec3(0.45, 0.72, 0.21), vec3(0.58, 0.81, 0.29), noise(p * 0.9));
+  lawnCol *= 0.92 + 0.16 * hash(floor(p * 9.0));
+  col = mix(col, lawnCol, cover * tilled);
+  // Route : bas-côtés en terre, chaussée, lignes.
+  float az = abs(p.y);
+  float shoulder = step(3.6, az) * step(az, 5.2);
+  vec3 dirt = mix(vec3(0.76, 0.62, 0.42), vec3(0.68, 0.54, 0.36), noise(p * 1.3));
+  col = mix(col, dirt, shoulder);
+  float road = 1.0 - step(3.6, az);
+  vec3 asphalt = vec3(0.33, 0.33, 0.37) * (0.95 + 0.1 * noise(p * 2.0));
+  col = mix(col, asphalt, road);
+  float edge = step(3.0, az) * step(az, 3.18);
+  float dash = step(az, 0.09) * step(mod(p.x, 5.0), 2.6);
+  col = mix(col, vec3(0.95, 0.93, 0.85), max(edge, dash) * road);
+  return col;
+}
+`;
+
+/** Petit générateur pseudo-aléatoire à graine (le décor est identique à chaque partie). */
+function makeRng(seed) {
+  let a = seed >>> 0;
+  const next = () => {
+    a = (a + 0x6D2B79F5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  return {
+    randf: next,
+    range: (a0, b0) => a0 + (b0 - a0) * next(),
+    randi: (n) => Math.floor(next() * n),
+  };
+}
+
+/** Matériau mat sans reflets (diffuse_lambert + specular_disabled dans Godot). */
+export function propMaterial(color = '#FFFFFF') {
+  return new THREE.MeshLambertMaterial({ color });
+}
+
+/** Boule de rayon 1, découpée comme une SphereMesh Godot (segments, anneaux). */
+const ball = (segments, rings) => new THREE.SphereGeometry(1, segments, rings + 1);
+
+function canopyGeometry(segments, rings) {
+  const parts = CANOPY_CORES.map(([s, y]) => {
+    const g = ball(segments, rings);
+    g.scale(s[0], s[1], s[2]);
+    g.translate(0, y, 0);
+    return g;
+  });
+  const merged = mergeGeometries(parts);
+  parts.forEach((g) => g.dispose());
+  return merged;
+}
+
+const trunkGeometry = (segments) => new THREE.CylinderGeometry(0.17, 0.31, 1.72, segments, 1);
+
+const _m = new THREE.Matrix4();
+const _q = new THREE.Quaternion();
+const _p = new THREE.Vector3();
+const _s = new THREE.Vector3();
+const UP = new THREE.Vector3(0, 1, 0);
+
+function compose(x, y, z, yaw, sx, sy = sx, sz = sx) {
+  return _m.compose(_p.set(x, y, z), _q.setFromAxisAngle(UP, yaw), _s.set(sx, sy, sz));
+}
+
+/** Distance du point p au segment a-b (vecteurs 2D {x, y}). */
+export function segDist(p, a, b) {
+  const abx = b.x - a.x;
+  const aby = b.y - a.y;
+  const len2 = abx * abx + aby * aby;
+  let t = len2 > 0 ? ((p.x - a.x) * abx + (p.y - a.y) * aby) / len2 : 0;
+  t = Math.min(1, Math.max(0, t));
+  return Math.hypot(p.x - (a.x + abx * t), p.y - (a.y + aby * t));
+}
+
+export class Land extends THREE.Group {
+  constructor() {
+    super();
+    this._rng = makeRng(4242);
+    /** Obstacles ronds : {x, z, r}. */
+    this.obstacles = [];
+    /** Éléments du décor qu'on peut frapper (arbres, cailloux, hautes herbes) : Object3D avec userData.kind. */
+    this.decor = [];
+    this.dug = new Set(); // "x,z" : terre retournée
+    this.lawn = new Set(); // "x,z" : gazon semé
+    this._disposables = [];
+    this._bark = this._mat('#96602F');
+    this._buildGround();
+    this._buildFence();
+    this._buildForest();
+    this._buildPlotTrees();
+    this._buildRocks();
+    this._buildGrass();
+  }
+
+  // --- Interface commune -------------------------------------------------------
+
+  spawnPosition() { return SPAWN.clone(); }
+
+  /** Le point (x, z) est-il sur ton terrain, à au moins `margin` des clôtures ? */
+  plotContains(x, z, margin) {
+    return x >= -PLOT_X + margin && x <= PLOT_X - margin && z >= PLOT_BACK + margin && z <= FENCE_Z - margin;
+  }
+
+  /** Un arbre ou un caillou touche-t-il le segment a-b ? */
+  blockedByObstacle(a, b, margin) {
+    return this.obstacles.some((o) => segDist({ x: o.x, y: o.z }, a, b) < o.r + margin);
+  }
+
+  tallGrassNear(x, z, radius) {
+    return this.decor.some((d) => d.userData.kind === 'tall_grass' && Math.hypot(d.position.x - x, d.position.z - z) < radius);
+  }
+
+  /** Retire un arbre, un caillou ou une touffe du décor : il ne bloque plus le passage. */
+  removeDecor(node) {
+    const i = this.obstacles.findIndex((o) => Math.abs(o.x - node.position.x) < 0.01 && Math.abs(o.z - node.position.z) < 0.01);
+    if (i >= 0) this.obstacles.splice(i, 1);
+    const j = this.decor.indexOf(node);
+    if (j >= 0) this.decor.splice(j, 1);
+  }
+
+  /**
+   * Position praticable la plus proche : contourne les obstacles, la clôture (portail
+   * excepté) et ne sort pas de la route, du terrain ou des bas-côtés.
+   * `pushOut` (facultatif) : (x, z) => {x, z}, pour les murs (étape 8).
+   */
+  walkable(pos, pushOut = null) {
+    let fx = pos.x;
+    let fz = pos.z;
+    for (const o of this.obstacles) {
+      const ax = fx - o.x;
+      const az = fz - o.z;
+      const d = Math.hypot(ax, az);
+      const min = o.r + PLAYER_RADIUS;
+      if (d < min && d > 0.0001) {
+        fx = o.x + (ax / d) * min;
+        fz = o.z + (az / d) * min;
+      }
+    }
+    if (pushOut) ({ x: fx, z: fz } = pushOut(fx, fz));
+    const clamp = THREE.MathUtils.clamp;
+    let x = clamp(fx, -BOUND_X, BOUND_X);
+    let z = fz;
+    if (Math.abs(x) > PLOT_X + 0.3) {
+      z = clamp(z, -ROAD_EDGE - 0.2, ROAD_EDGE);
+    } else {
+      z = clamp(z, PLOT_BACK + 0.4, ROAD_EDGE);
+      if (Math.abs(x) > GATE_HALF) {
+        z = z > FENCE_Z ? Math.max(z, FENCE_Z + 0.3) : Math.min(z, FENCE_Z - 0.3);
+      }
+      if (z < FENCE_Z) x = clamp(x, -(PLOT_X - 0.4), PLOT_X - 0.4);
+    }
+    return new THREE.Vector3(x, 0, z);
+  }
+
+  /** Écrit l'état d'une case dans la carte du sol : le shader change la texture du terrain. */
+  setSoil(cx, cz, value) {
+    const ix = cx - SOIL_X0;
+    const iy = cz - SOIL_Z0;
+    if (ix < 0 || iy < 0 || ix >= SOIL_W || iy >= SOIL_H) return;
+    this._soilData[iy * SOIL_W + ix] = Math.round(THREE.MathUtils.clamp(value, 0, 1) * 255);
+    this._soilTex.needsUpdate = true;
+  }
+
+  /** Remet les cases d'une partie sauvegardée, sans animation. `cells` : [[x, z], ...]. */
+  restoreDug(cells = []) {
+    for (const c of cells) {
+      if (!Array.isArray(c)) continue;
+      const k = `${c[0]},${c[1]}`;
+      if (this.dug.has(k) || this.lawn.has(k)) continue;
+      this.dug.add(k);
+      this.setSoil(c[0], c[1], 0.25);
+    }
+  }
+
+  restoreLawn(cells = []) {
+    for (const c of cells) {
+      if (!Array.isArray(c)) continue;
+      const k = `${c[0]},${c[1]}`;
+      if (this.dug.has(k) || this.lawn.has(k)) continue;
+      this.lawn.add(k);
+      this.setSoil(c[0], c[1], 1.0);
+    }
+  }
+
+  dispose() {
+    this.traverse((o) => { if (o.isMesh) o.geometry.dispose(); });
+    this._disposables.forEach((d) => d.dispose());
+  }
+
+  // --- Matériaux --------------------------------------------------------------
+
+  _mat(color) {
+    const m = propMaterial(color);
+    this._disposables.push(m);
+    return m;
+  }
+
+  _mesh(geometry, material, parent = this) {
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    parent.add(mesh);
+    return mesh;
+  }
+
+  // --- Sol, route -------------------------------------------------------------
+
+  _buildGround() {
+    this._soilData = new Uint8Array(SOIL_W * SOIL_H);
+    this._soilTex = new THREE.DataTexture(this._soilData, SOIL_W, SOIL_H, THREE.RedFormat, THREE.UnsignedByteType);
+    this._soilTex.magFilter = THREE.NearestFilter;
+    this._soilTex.minFilter = THREE.NearestFilter;
+    this._soilTex.needsUpdate = true;
+    this._disposables.push(this._soilTex);
+
+    const mat = this._mat('#FFFFFF');
+    mat.onBeforeCompile = (shader) => {
+      shader.uniforms.soilMap = { value: this._soilTex };
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vWpos;')
+        .replace('#include <project_vertex>', '#include <project_vertex>\nvWpos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', `#include <common>\nvarying vec3 vWpos;\nuniform sampler2D soilMap;\n${NOISE_GLSL}\n${GROUND_GLSL}`)
+        .replace('vec4 diffuseColor = vec4( diffuse, opacity );', 'vec4 diffuseColor = vec4( groundColor(vWpos.xz), opacity );');
+    };
+    mat.customProgramCacheKey = () => 'lumies-ground';
+    const plane = new THREE.PlaneGeometry(GROUND_SIZE, GROUND_SIZE);
+    plane.rotateX(-Math.PI / 2);
+    const ground = new THREE.Mesh(plane, mat);
+    ground.position.set(0, 0, -20);
+    ground.receiveShadow = true;
+    this.add(ground);
+    this.ground = ground;
+  }
+
+  /** Clôture en bois : poteaux tous les 3 m, deux lisses, portail ouvert, petit panneau. */
+  _buildFence() {
+    const parts = [];
+    const box = (x, y, z, sx, sy, sz, yaw) => {
+      const g = new THREE.BoxGeometry(1, 1, 1);
+      g.applyMatrix4(compose(x, y, z, yaw, sx, sy, sz));
+      parts.push(g);
+    };
+    const step = 3.0;
+    const runs = [
+      [[-PLOT_X, FENCE_Z], [-GATE_HALF, FENCE_Z]],
+      [[GATE_HALF, FENCE_Z], [PLOT_X, FENCE_Z]],
+      [[-PLOT_X, FENCE_Z], [-PLOT_X, PLOT_BACK]],
+      [[PLOT_X, FENCE_Z], [PLOT_X, PLOT_BACK]],
+      [[-PLOT_X, PLOT_BACK], [PLOT_X, PLOT_BACK]],
+    ];
+    for (const [a, b] of runs) {
+      const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      const n = Math.max(1, Math.ceil(length / step));
+      const dx = (b[0] - a[0]) / length;
+      const dz = (b[1] - a[1]) / length;
+      const yaw = Math.atan2(-dz, dx); // oriente la lisse le long de la clôture
+      for (let i = 0; i <= n; i++) {
+        const t = i / n;
+        box(a[0] + (b[0] - a[0]) * t, 0.52, a[1] + (b[1] - a[1]) * t, 0.16, 1.04, 0.16, 0);
+      }
+      for (let i = 0; i < n; i++) {
+        const t = (i + 0.5) / n;
+        const seg = length / n;
+        for (const h of [0.42, 0.82]) box(a[0] + (b[0] - a[0]) * t, h, a[1] + (b[1] - a[1]) * t, seg, 0.10, 0.07, yaw);
+      }
+    }
+    // Portail : deux gros poteaux.
+    for (const sx of [-GATE_HALF, GATE_HALF]) box(sx, 0.7, FENCE_Z, 0.3, 1.4, 0.3, 0);
+    // Panneau près du portail : deux pieds.
+    box(-4.6, 0.6, FENCE_Z + 0.6, 0.14, 1.2, 0.14, 0);
+    box(-3.2, 0.6, FENCE_Z + 0.6, 0.14, 1.2, 0.14, 0);
+    const wood = this._mat('#B58A55');
+    this._mesh(mergeGeometries(parts), wood);
+    parts.forEach((g) => g.dispose());
+    const plank = new THREE.BoxGeometry(1.7, 0.7, 0.08);
+    plank.translate(-3.9, 0.95, FENCE_Z + 0.6);
+    this._mesh(plank, this._mat('#E3C68E'));
+  }
+
+  // --- Forêt (de l'autre côté de la route et autour du terrain) ----------------
+
+  _buildForest() {
+    const rng = this._rng;
+    const cell = 5.5;
+    const spots = []; // [x, z, taille]
+    for (let x = -85; x < 85; x += cell) {
+      for (let z = -95; z < 40; z += cell) {
+        const px = x + rng.range(0, cell);
+        const pz = z + rng.range(0, cell);
+        const onRoad = Math.abs(pz) < 7.0;
+        const inPlot = px > -24.5 && px < 24.5 && pz > -48.5 && pz < -4.0;
+        if (!onRoad && !inPlot) spots.push([px, pz, rng.range(1.0, 1.9)]);
+      }
+    }
+    const palette = ['#3F7A2E', '#4E8530', '#5B9132', '#6FA83B'].map((c) => new THREE.Color(c));
+    this._buildFarForest(palette);
+    const trunks = new THREE.InstancedMesh(trunkGeometry(6), this._bark, spots.length);
+    const canopies = new THREE.InstancedMesh(canopyGeometry(8, 4), this._mat('#FFFFFF'), spots.length);
+    spots.forEach(([x, z, s], i) => {
+      const yaw = rng.range(0, Math.PI * 2);
+      trunks.setMatrixAt(i, compose(x, 0.86 * s, z, yaw, s));
+      canopies.setMatrixAt(i, compose(x, 0, z, yaw, s));
+      canopies.setColorAt(i, palette[rng.randi(palette.length)]);
+    });
+    for (const m of [trunks, canopies]) {
+      m.castShadow = true;
+      m.receiveShadow = true;
+      m.computeBoundingSphere();
+      this.add(m);
+    }
+  }
+
+  /** Forêt lointaine : de simples boules vertes, pour que la forêt continue jusqu'à l'horizon. */
+  _buildFarForest(palette) {
+    const rng = this._rng;
+    const spots = [];
+    const cell = 10.0;
+    for (let x = -250; x < 250; x += cell) {
+      for (let z = -260; z < 130; z += cell) {
+        const px = x + rng.range(0, cell);
+        const pz = z + rng.range(0, cell);
+        const near = px > -90 && px < 90 && pz > -100 && pz < 45;
+        if (!near && Math.abs(pz) > 7.0) spots.push([px, pz, rng.range(1.2, 2.2)]);
+      }
+    }
+    const mm = new THREE.InstancedMesh(ball(6, 3), this._mat('#FFFFFF'), spots.length);
+    spots.forEach(([x, z, s], i) => {
+      mm.setMatrixAt(i, compose(x, 3.1 * s, z, 0, 2.4 * s, 2.6 * s, 2.4 * s));
+      mm.setColorAt(i, palette[rng.randi(palette.length)]);
+    });
+    mm.computeBoundingSphere();
+    this.add(mm); // trop loin pour porter une ombre visible
+  }
+
+  // --- Sur ton terrain : arbres, cailloux, hautes herbes ------------------------
+
+  /** Cherche une place libre (hors allée d'entrée et loin des autres obstacles). */
+  _freeSpot(ax, ay, aw, ah, radius) {
+    const rng = this._rng;
+    const c = SPAWN_CLEAR;
+    for (let i = 0; i < 60; i++) {
+      const x = rng.range(ax, ax + aw);
+      const y = rng.range(ay, ay + ah);
+      if (x >= c.x - radius && x <= c.x + c.w + radius && y >= c.y - radius && y <= c.y + c.h + radius) continue;
+      if (this.obstacles.every((o) => Math.hypot(x - o.x, y - o.z) >= o.r + radius + 0.9)) return [x, y];
+    }
+    return null;
+  }
+
+  _addDecor(node, kind, hp, radius, solid) {
+    node.userData = { kind, hp, radius };
+    this.decor.push(node);
+    if (solid) this.obstacles.push({ x: node.position.x, z: node.position.z, r: radius });
+  }
+
+  _buildPlotTrees() {
+    const rng = this._rng;
+    const canopy = canopyGeometry(12, 6);
+    const trunk = trunkGeometry(10);
+    const leaves = ['#4E8530', '#5F9A36', '#3F7A2E'].map((c) => this._mat(c));
+    for (let i = 0; i < 26; i++) {
+      const scale = rng.range(1.0, 1.6);
+      const spot = this._freeSpot(-20, -44, 40, 34, 0.4 * scale);
+      if (!spot) continue;
+      const tree = new THREE.Group();
+      tree.position.set(spot[0], 0, spot[1]);
+      tree.scale.setScalar(scale);
+      tree.rotation.y = rng.range(0, Math.PI * 2);
+      this.add(tree);
+      this._mesh(trunk, this._bark, tree).position.y = 0.86;
+      this._mesh(canopy, leaves[rng.randi(leaves.length)], tree);
+      this._addDecor(tree, 'tree', 3, 0.38 * scale, true);
+    }
+  }
+
+  _buildRocks() {
+    const rng = this._rng;
+    const stone = ball(7, 4);
+    const mats = [this._mat('#8E7667'), this._mat('#7E7C78')];
+    for (let i = 0; i < 16; i++) {
+      const size = rng.range(0.45, 1.4);
+      const spot = this._freeSpot(-20, -44, 40, 36, size * 0.85);
+      if (!spot) continue;
+      const rock = new THREE.Group();
+      rock.position.set(spot[0], 0, spot[1]);
+      rock.rotation.y = rng.range(0, Math.PI * 2);
+      this.add(rock);
+      const mesh = this._mesh(stone, mats[rng.randi(mats.length)], rock);
+      mesh.position.y = size * 0.25;
+      mesh.scale.set(size, size * 0.65, size * 0.85);
+      this._addDecor(rock, 'rock', size < 1.0 ? 3 : 5, size * 0.85, true);
+    }
+  }
+
+  /** Touffe d'herbe haute : une poignée de brins fins penchés, fusionnés en un maillage. */
+  _grassClumpGeometry() {
+    const rng = this._rng;
+    const parts = [];
+    for (let i = 0; i < 9; i++) {
+      const h = rng.range(0.7, 1.3);
+      const blade = new THREE.CylinderGeometry(0, 0.06, 1.0, 4, 1, true);
+      blade.scale(1, h, 1);
+      const lean = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(rng.range(-0.4, 0.4), 0, rng.range(-0.4, 0.4), 'YXZ'));
+      blade.applyMatrix4(lean);
+      blade.translate(rng.range(-0.22, 0.22), 0.5 * h, rng.range(-0.22, 0.22));
+      parts.push(blade);
+    }
+    const merged = mergeGeometries(parts);
+    parts.forEach((g) => g.dispose());
+    return merged;
+  }
+
+  _buildGrass() {
+    const rng = this._rng;
+    const clump = this._grassClumpGeometry();
+    const mats = [this._mat('#5E9A2A'), this._mat('#86B536')];
+    const centers = [];
+    for (let i = 0; i < 12; i++) centers.push([rng.range(-19, 19), rng.range(-43, -10)]);
+    const c = SPAWN_CLEAR;
+    for (let i = 0; i < 130; i++) {
+      let x;
+      let z;
+      if (i < 90) {
+        const ctr = centers[i % centers.length];
+        x = ctr[0] + rng.range(-3.2, 3.2);
+        z = ctr[1] + rng.range(-3.2, 3.2);
+      } else {
+        x = rng.range(-21, 21);
+        z = rng.range(-45, -8);
+      }
+      if (Math.abs(x) > PLOT_X - 0.8 || z < PLOT_BACK + 0.8 || z > FENCE_Z - 1.0) continue;
+      if (x >= c.x && x <= c.x + c.w && z >= c.y && z <= c.y + c.h) continue;
+      const g = this._mesh(clump, mats[rng.randi(mats.length)]);
+      g.position.set(x, 0, z);
+      g.rotation.y = rng.range(0, Math.PI * 2);
+      g.scale.setScalar(rng.range(0.8, 1.5));
+      this._addDecor(g, 'tall_grass', 1, 0.25, false);
+    }
+  }
+}

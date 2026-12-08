@@ -2,8 +2,8 @@
 
 Objectif : même rendu, jeu beaucoup plus léger (environ 2-3 Mo au lieu de 10 Mo).
 Méthode : une étape à la fois. Chaque étape est déployée, puis on s'arrête.
-Le nouveau jeu est dans `web/` (JavaScript, sans étape de build ; Three.js sera ajouté en local à l étape 3).
-L'ancien export Godot est conservé dans `web-godot/` (non déployé).
+Le nouveau jeu est dans `web-new/` (JavaScript, sans étape de build ; Three.js sera ajouté en local à l étape 3).
+L'ancien export Godot est conservé dans `web/` (le site actuel, inchangé).
 
 - [ ] 2. Autres menus : Jouer, Options, Crédits, Annonce du terrain
 - [ ] 3. Personnage 3D : modèle, options, aperçu

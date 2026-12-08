@@ -1,17 +1,15 @@
 /*
   X-Content-Type-Options: nosniff
 
-/assets/*
-  Cache-Control: public, max-age=604800
+/index.wasm.part*
+  Content-Type: application/octet-stream
+  Cache-Control: public, max-age=31536000, immutable
 
-/
+/index.zip
   Cache-Control: public, max-age=0, must-revalidate
 
 /index.html
   Cache-Control: public, max-age=0, must-revalidate
 
-/js/*
-  Cache-Control: public, max-age=0, must-revalidate
-
-/css/*
+/
   Cache-Control: public, max-age=0, must-revalidate

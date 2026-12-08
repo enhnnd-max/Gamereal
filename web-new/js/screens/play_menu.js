@@ -1,6 +1,6 @@
 // Trois emplacements. Vide : « + » (ouvre la création de personnage).
 // Rempli : personnage, nom, anniversaire ; un appui lance la partie, « Supprimer » l'efface.
-import { createScreen, goto } from '../scenes.js';
+import { createScreen, goto, gotoWithSplash } from '../scenes.js';
 import { C, el, label, icon, makeBackButton, makeIconButton, makeCard, openModal, dashedBorder, pressable } from '../ui.js';
 import { save, SLOT_COUNT } from '../save.js';
 import { formatBirthday } from '../game_info.js';
@@ -68,7 +68,7 @@ export function playMenu() {
     del.style.marginBottom = '8px';
     del.addEventListener('click', (e) => { e.stopPropagation(); askDelete(i, String(data.name)); });
     b.appendChild(del);
-    b.addEventListener('click', () => { save.playingSlot = i; goto('game'); });
+    b.addEventListener('click', () => { save.playingSlot = i; gotoWithSplash('game'); });
     return b;
   }
 

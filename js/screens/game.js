@@ -396,7 +396,8 @@ export function gameScreen() {
       const target = Math.atan2(dx, dz); // le modèle regarde vers +Z
       model.rotation.y = lerpAngle(model.rotation.y, target, 1 - Math.exp(-12 * delta));
     }
-    walk = moveToward(walk, amount, delta * 6);
+    walk += (amount - walk) * (1 - Math.exp(-(amount > walk ? 9 : 7) * delta)); // départ et arrêt en douceur
+    if (Math.abs(walk) < 0.003) walk = 0;
     if (model) model.walkAmount = walk;
   }
 

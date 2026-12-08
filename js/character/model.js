@@ -599,7 +599,7 @@ export class CharacterModel extends THREE.Group {
     const w = this.walkAmount;
     const move = smooth(0, 0.3, w);
     const run = smooth(0.5, 0.9, w);
-    if (w > 0.01) this._walkT = (this._walkT + delta * lerp(9, 13.5, w)) % (Math.PI * 2);
+    if (w > 0.01) this._walkT = (this._walkT + delta * lerp(8.5, 12.5, w)) % (Math.PI * 2);
     else this._walkT = 0;
     const phi = this._walkT;
     const sn = Math.sin(phi);
@@ -608,11 +608,12 @@ export class CharacterModel extends THREE.Group {
     const hold = this._holdK;
 
     // --- Pose de base : bras qui balancent, ou outil porté devant soi ---
-    const swingB = lerp(0.5, 0.85, run) * move;
-    const spread = 0.06 + (0.04 + 0.12 * run) * move;
+    const swingB = lerp(0.6, 1.0, run) * move;
+    const spread = 0.06 + (0.05 + 0.14 * run) * move;
     const idle = (1 - move) * 0.035;
-    const armX = (sign) => sign * sn * swingB + 0.2 * run * move + Math.sin(this._time * 1.3 + (sign > 0 ? 0 : 1.2)) * idle;
-    const elbow = (x) => -(0.1 + 0.2 * move + 0.45 * run * move) - Math.max(0, -x) * 0.5;
+    const lag = Math.sin(phi - 0.4); // les bras suivent les jambes avec un léger retard : plus naturel
+    const armX = (sign) => sign * lag * swingB + 0.25 * run * move + Math.sin(this._time * 1.3 + (sign > 0 ? 0 : 1.2)) * idle;
+    const elbow = (x) => -(0.12 + 0.22 * move + 0.55 * run * move) - Math.max(0, -x) * 0.65;
     const xl = armX(1);
     const xr = armX(-1);
     const free = { r: [xr, spread, elbow(xr)], l: [xl, spread, elbow(xl)] };
@@ -620,7 +621,7 @@ export class CharacterModel extends THREE.Group {
     let base = {
       r: mixArr(free.r, carryR, hold), l: free.l,
       tool: -2.7 + 0.12 * cs * move + Math.sin(this._time * 1.7) * 0.03 * (1 - move),
-      lean: lerp(0.03, 0.15, run) * move, twist: -sn * lerp(0.10, 0.18, run) * move, crouch: 0, step: 0,
+      lean: lerp(0.05, 0.2, run) * move, twist: -sn * lerp(0.12, 0.22, run) * move, crouch: 0, step: 0,
     };
     this._basePose = base;
 
@@ -661,12 +662,18 @@ export class CharacterModel extends THREE.Group {
     const lean = pose.lean + 0.22 * crouch;
 
     // --- Jambes : balancier + genou ; le bassin descend pour que le pied d'appui reste au sol ---
-    const A = lerp(0.42, 0.66, run) * move;
-    const K = lerp(0.8, 1.15, run) * move;
+    const A = lerp(0.46, 0.7, run) * move;
+    const K = lerp(0.78, 1.3, run) * move;
+    const sstep = (e0, e1, x) => { const t = clamp((x - e0) / (e1 - e0), 0, 1); return t * t * (3 - 2 * t); };
     const legPose = (ph, front) => {
-      const thigh = -A * Math.sin(ph) - 0.6 * crouch - pose.step * front;
-      const kneeBend = K * Math.max(0, Math.cos(ph)) + 0.1 * move + 1.2 * crouch + pose.step * 0.3 * Math.max(0, front);
-      return { thigh, kneeBend, foot: -(thigh + kneeBend) * 0.8 };
+      const sp = Math.sin(ph);
+      const swing = sstep(0, 1, Math.cos(ph)); // jambe en l'air : le genou se plie en douceur, sans à-coup
+      const thigh = -A * (sp + 0.08 * Math.cos(2 * ph) * 0) - 0.6 * crouch - pose.step * front - 0.05 * move * swing;
+      const load = 0.12 * move * sstep(0, 1, -Math.cos(ph)) * sstep(-0.2, 0.6, sp); // petit amorti à l'appui
+      const kneeBend = K * swing * swing * (3 - 2 * swing) * 0.6 + K * swing * 0.4 + load + 0.04 * move + 1.2 * crouch + pose.step * 0.3 * Math.max(0, front);
+      // pied : talon d'abord (pointe relevée), à plat, puis déroulé jusqu'à la pointe au moment de pousser
+      const footAbs = (-0.28 * sstep(0.35, 1, sp) + 0.6 * sstep(0.4, 1, -sp)) * move;
+      return { thigh, kneeBend, foot: footAbs - (thigh + kneeBend) * (crouch > 0 ? 0.8 : 0) };
     };
     this._legL.pose = legPose(phi, 1);
     this._legR.pose = legPose(phi + Math.PI, -0.8);
@@ -674,7 +681,7 @@ export class CharacterModel extends THREE.Group {
     const L2 = 0.28;
     const hipY = ({ thigh, kneeBend }) => L1 * Math.cos(thigh) + L2 * Math.cos(thigh + kneeBend);
     const lowest = Math.max(hipY(this._legL.pose), hipY(this._legR.pose));
-    const baseY = lowest - (L1 + L2) + 0.04 * run * move * Math.abs(sn);
+    const baseY = lowest - (L1 + L2) + 0.04 * run * move * Math.abs(sn) - 0.006 * move * Math.cos(2 * phi);
 
     this._pose = pose;
     this._lean = lean;
@@ -701,6 +708,7 @@ export class CharacterModel extends THREE.Group {
       set(`${side}Leg`, quat(AXIS_X, kneeBend));
       set(`${side}Foot`, quat(AXIS_X, foot));
     }
+    set('Hips', new THREE.Quaternion().setFromEuler(new THREE.Euler(0, sn * lerp(0.07, 0.12, run) * move, -sn * 0.045 * move, 'YXZ')));
     const breath = this._breath * 0.012;
     const sway = sn * lerp(0.05, 0.035, run) * move;
     const twist = pose.twist;

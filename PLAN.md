@@ -8,7 +8,7 @@ L'ancien export Godot est conservé dans `web/` (le site actuel, inchangé).
 - [x] 3. Personnage 3D : modèle, options, aperçu
 - [x] 4. Création et personnalisation du personnage
 - [x] 5. Le terrain : sol, route, clôture, forêt, ciel, herbe
-- [ ] 6. Monde jouable : joueur, caméra, joystick, collisions
+- [x] 6. Monde jouable : joueur, caméra, joystick, collisions
 - [ ] 7. Objets, outils et sac
 - [ ] 8. Actions : défricher, creuser, semer, murs, effets de coup
 - [ ] 9. Sauvegarde complète, finitions, perf mobile, comparaison visuelle, suppression du vieil export

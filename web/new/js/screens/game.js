@@ -1,6 +1,7 @@
 // Ton terrain au bord de la route : sol, forêt, ciel et ton personnage (port de game_world.gd).
-// Étape 5 : le décor et la caméra libre. Le personnage attend au portail ; il marchera à l'étape 6.
-// Glisser pour tourner la caméra ; clavier : A et E (touches Q et E physiques) pour tourner.
+// Joystick à gauche pour marcher (dans la direction où regarde la caméra),
+// glisser à droite pour tourner la caméra dans tous les sens.
+// Clavier : ZQSD / flèches pour marcher, A et E pour tourner la caméra.
 import * as THREE from 'three';
 import { createScreen, goto } from '../scenes.js';
 import { C, el, label, makeIconButton } from '../ui.js';
@@ -10,6 +11,14 @@ import { sanitize } from '../character/options.js';
 import { CharacterModel, loadCharacterAssets } from '../character/model.js';
 import { Land } from '../game/land.js';
 import { createEnvironment } from '../game/environment.js';
+import { createTouchControls } from '../game/touch_controls.js';
+
+const TAU = Math.PI * 2;
+const lerpAngle = (from, to, w) => {
+  const d = ((((to - from) % TAU) + TAU * 1.5) % TAU) - Math.PI;
+  return from + d * w;
+};
+const moveToward = (from, to, step) => (Math.abs(to - from) <= step ? to : from + Math.sign(to - from) * step);
 
 const CAM_HEIGHT = 0.9; // point visé, à hauteur de poitrine
 const CAM_DISTANCE = 4.8; // cadrage rapproché : le personnage doit rester lisible sur mobile
@@ -19,6 +28,9 @@ const PITCH_MIN = 0.10; // presque à l'horizontale
 const PITCH_MAX = 1.30; // presque vue du dessus
 const LOOK_SENS = 0.0045; // radians par pixel glissé (pixels de la scène 1920x1080)
 const KEY_LOOK_SPEED = 1.8;
+const WALK_SPEED = 3.4;
+const DEADZONE = 0.12;
+const MOVE_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space']);
 const MAX_PIXEL_RATIO = 1.5; // assez net sur mobile sans faire chauffer le téléphone
 
 export function gameScreen() {
@@ -67,35 +79,20 @@ export function gameScreen() {
   let yaw = 0; // 0 = caméra derrière le personnage, qui regarde vers le fond du terrain
   let pitch = START_PITCH;
 
-  // --- Commandes : glisser pour tourner la caméra -------------------------------
-  let lookId = null;
-  let lastX = 0;
-  let lastY = 0;
-  const scale = () => parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--s')) || 1;
-  canvas.addEventListener('pointerdown', (e) => {
-    if (lookId !== null) return;
-    lookId = e.pointerId;
-    lastX = e.clientX;
-    lastY = e.clientY;
-    canvas.setPointerCapture(e.pointerId);
-  });
-  canvas.addEventListener('pointermove', (e) => {
-    if (e.pointerId !== lookId) return;
-    const s = scale();
-    yaw -= ((e.clientX - lastX) / s) * LOOK_SENS;
-    pitch = THREE.MathUtils.clamp(pitch + ((e.clientY - lastY) / s) * LOOK_SENS, PITCH_MIN, PITCH_MAX);
-    lastX = e.clientX;
-    lastY = e.clientY;
-  });
-  const release = (e) => { if (e.pointerId === lookId) lookId = null; };
-  canvas.addEventListener('pointerup', release);
-  canvas.addEventListener('pointercancel', release);
+  // --- Commandes : joystick à gauche, caméra à droite, clavier --------------------
+  const touchLayer = el('div', '', { position: 'absolute', inset: '0', pointerEvents: 'none' });
+  root.insertBefore(touchLayer, content);
+  const touch = createTouchControls(canvas, touchLayer);
   const keys = new Set();
-  const onKey = (e) => { if (e.type === 'keydown') keys.add(e.code); else keys.delete(e.code); };
-  const onBlur = () => keys.clear();
+  const onKey = (e) => {
+    if (e.type === 'keydown') keys.add(e.code); else keys.delete(e.code);
+    if (MOVE_KEYS.has(e.code)) e.preventDefault(); // pas de défilement avec les flèches
+  };
+  const onBlur = () => { keys.clear(); touch.reset(); };
   window.addEventListener('keydown', onKey);
   window.addEventListener('keyup', onKey);
   window.addEventListener('blur', onBlur);
+  let walk = 0;
 
   // --- Boucle ------------------------------------------------------------------
   const forward = new THREE.Vector3();
@@ -119,9 +116,42 @@ export function gameScreen() {
     return true;
   }
 
-  function updateCamera(delta) {
+  /** Caméra (glisser à droite ou touches A / E) puis déplacement (joystick + ZQSD / flèches). */
+  function updatePlayer(delta) {
+    const look = touch.consumeLook();
+    yaw -= look.x * LOOK_SENS;
+    pitch = THREE.MathUtils.clamp(pitch + look.y * LOOK_SENS, PITCH_MIN, PITCH_MAX);
     if (keys.has('KeyQ')) yaw += KEY_LOOK_SPEED * delta;
     if (keys.has('KeyE')) yaw -= KEY_LOOK_SPEED * delta;
+
+    // Touches physiques : ZQSD sur un clavier AZERTY, WASD sur QWERTY.
+    let vx = touch.moveVector.x;
+    let vy = touch.moveVector.y;
+    if (keys.has('KeyW') || keys.has('ArrowUp')) vy += 1;
+    if (keys.has('KeyS') || keys.has('ArrowDown')) vy -= 1;
+    if (keys.has('KeyD') || keys.has('ArrowRight')) vx += 1;
+    if (keys.has('KeyA') || keys.has('ArrowLeft')) vx -= 1;
+    const len = Math.hypot(vx, vy);
+    if (len > 1) { vx /= len; vy /= len; }
+    let amount = Math.min(1, len);
+    if (amount < DEADZONE || !model) amount = 0;
+    if (amount > 0) {
+      // « Haut » sur le joystick = tout droit devant la caméra, quelle que soit son orientation.
+      const dx = -Math.sin(yaw) * vy + Math.cos(yaw) * vx;
+      const dz = -Math.cos(yaw) * vy - Math.sin(yaw) * vx;
+      const dl = Math.hypot(dx, dz) || 1;
+      const step = WALK_SPEED * amount * delta;
+      const next = land.walkable({ x: player.position.x + (dx / dl) * step, z: player.position.z + (dz / dl) * step });
+      next.y = THREE.MathUtils.lerp(player.position.y, next.y, 1 - Math.exp(-14 * delta)); // descente en douceur
+      player.position.copy(next);
+      const target = Math.atan2(dx, dz); // le modèle regarde vers +Z
+      model.rotation.y = lerpAngle(model.rotation.y, target, 1 - Math.exp(-12 * delta));
+    }
+    walk = moveToward(walk, amount, delta * 6);
+    if (model) model.walkAmount = walk;
+  }
+
+  function updateCamera(delta) {
     const target = player.position.clone();
     target.y += CAM_HEIGHT;
     pivot.position.lerp(target, 1 - Math.exp(-10 * delta));
@@ -137,6 +167,7 @@ export function gameScreen() {
     const delta = Math.min(0.1, (now - last) / 1000);
     last = now;
     if (!resize()) return;
+    updatePlayer(delta);
     updateCamera(delta);
     model?.update(delta);
     renderer.render(scene, camera);
@@ -183,6 +214,7 @@ export function gameScreen() {
       window.removeEventListener('keydown', onKey);
       window.removeEventListener('keyup', onKey);
       window.removeEventListener('blur', onBlur);
+      touch.destroy();
       audio.stopAmbience();
       model?.dispose();
       land.dispose();

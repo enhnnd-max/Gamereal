@@ -13,7 +13,7 @@ export function studioLights(scene, ambient, sunEnergy, pitch, yaw) {
 }
 
 /**
- * Renvoie { element, setAppearance, rotateBy, setDragging, destroy }.
+ * Renvoie { element, setAppearance, rotateBy, zoomBy, setDragging, destroy }.
  * `element` remplit son parent ; le rendu démarre dès que le modèle est chargé.
  */
 export function createPreview(options = {}) {
@@ -24,7 +24,7 @@ export function createPreview(options = {}) {
   const element = document.createElement('div');
   element.style.cssText = 'position:relative;width:100%;height:100%;overflow:hidden';
   const canvas = document.createElement('canvas');
-  canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block';
+  canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none';
   element.appendChild(canvas);
 
   let renderer = null;
@@ -34,6 +34,8 @@ export function createPreview(options = {}) {
   let dragging = false;
   let raf = 0;
   let yaw = startYaw;
+  let zoom = 1;
+  let applyZoom = null;
 
   loadCharacterAssets().then(() => {
     if (!alive) return;
@@ -51,6 +53,7 @@ export function createPreview(options = {}) {
     }
     const camera = new THREE.PerspectiveCamera(30, 1, 0.05, 50);
     camera.position.set(0, 0.62, camDistance);
+    applyZoom = () => { camera.position.z = camDistance / zoom; };
     pivot = new THREE.Group();
     scene.add(pivot);
     // Socle : couleur du fond assombrie de 7 % (en sRGB).
@@ -105,6 +108,10 @@ export function createPreview(options = {}) {
     },
     setDragging(v) { dragging = v; },
     rotateBy(angle) { yaw += angle; },
+    zoomBy(amount) {
+      zoom = THREE.MathUtils.clamp(zoom + amount, 0.75, 1.8);
+      applyZoom?.();
+    },
     destroy() {
       if (!alive) return;
       alive = false;

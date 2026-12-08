@@ -33,22 +33,50 @@ export function characterCustomization() {
     borderRadius: '56px', boxShadow: `0 10px 0 1px ${C.BLUE_LIP}`, padding: '22px 22px 28px', alignItems: 'center',
   });
   const holder = el('div', '', { position: 'relative', flex: 1, width: '100%', minHeight: '480px', cursor: 'grab' });
-  const preview = createPreview({ bgColor: PREVIEW_BG, spinSpeed: 0.5, appearance });
+  const preview = createPreview({ bgColor: PREVIEW_BG, spinSpeed: 0, appearance });
   preview.element.style.position = 'absolute';
   holder.appendChild(preview.element);
   let lastX = null;
-  holder.addEventListener('pointerdown', (e) => { lastX = e.clientX; holder.setPointerCapture(e.pointerId); preview.setDragging(true); });
+  const pointers = new Map();
+  let pinchDistance = null;
+  const distance = () => {
+    const [a, b] = [...pointers.values()];
+    return a && b ? Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) : null;
+  };
+  holder.addEventListener('pointerdown', (e) => {
+    pointers.set(e.pointerId, { clientX: e.clientX, clientY: e.clientY });
+    holder.setPointerCapture(e.pointerId);
+    if (pointers.size > 1) {
+      lastX = null;
+      pinchDistance = distance();
+    } else lastX = e.clientX;
+    preview.setDragging(true);
+  });
   holder.addEventListener('pointermove', (e) => {
+    if (!pointers.has(e.pointerId)) return;
+    pointers.set(e.pointerId, { clientX: e.clientX, clientY: e.clientY });
+    if (pointers.size > 1) {
+      const next = distance();
+      if (pinchDistance && next) preview.zoomBy((next - pinchDistance) / 260);
+      pinchDistance = next;
+      return;
+    }
     if (lastX === null) return;
     // Déplacement ramené aux unités de la scène 1920×1080.
     const scale = holder.getBoundingClientRect().width / holder.offsetWidth || 1;
     preview.rotateBy(((e.clientX - lastX) / scale) * 0.012);
     lastX = e.clientX;
   });
-  const release = () => { lastX = null; preview.setDragging(false); };
+  holder.addEventListener('wheel', (e) => { e.preventDefault(); preview.zoomBy(-e.deltaY * 0.001); }, { passive: false });
+  const release = (e) => {
+    pointers.delete(e.pointerId);
+    if (pointers.size < 2) pinchDistance = null;
+    lastX = pointers.size === 1 ? [...pointers.values()][0].clientX : null;
+    preview.setDragging(false);
+  };
   holder.addEventListener('pointerup', release);
   holder.addEventListener('pointercancel', release);
-  const hint = label('Glisse pour faire tourner', 28, C.TEXT_SOFT, 'body');
+  const hint = label('Glisse pour tourner · pince ou molette pour zoomer', 28, C.TEXT_SOFT, 'body');
   left.append(holder, label(save.pending.name || '', 60, C.TEXT, 'display'), hint);
   layout.appendChild(left);
 

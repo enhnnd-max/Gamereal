@@ -12,10 +12,11 @@ import { sanitize } from '../character/options.js';
 import { CharacterModel, loadCharacterAssets } from '../character/model.js';
 import { Land } from '../game/land.js';
 import { createEnvironment } from '../game/environment.js';
+import { createHitEffects } from '../game/hit_effects.js';
 import { createTouchControls } from '../game/touch_controls.js';
 import { createInventory } from '../game/inventory_panel.js';
 import { buildTool } from '../game/tool_models.js';
-import { info, isEquippable, normalizeItems } from '../game/items.js';
+import { dropFor, info, isEquippable, normalizeItems, toolForTarget } from '../game/items.js';
 
 const TAU = Math.PI * 2;
 const lerpAngle = (from, to, w) => {
@@ -82,13 +83,16 @@ export function gameScreen() {
 
   // --- Sac et outil en main ----------------------------------------------------
   let items = normalizeItems(data);
-  let equipped = isEquippable(data.equipped) ? data.equipped : '';
+  let equipped = isEquippable(data.equipped) && (items[data.equipped] | 0) > 0 ? data.equipped : '';
+  let saveFailed = false;
   /** Écrit des changements dans la sauvegarde de la partie en cours. */
   function saveData(changes) {
     if (save.playingSlot < 0) return;
     const d = save.get(save.playingSlot);
     if (!d.name) return;
-    save.set(save.playingSlot, { ...d, ...changes });
+    const ok = save.set(save.playingSlot, { ...d, ...changes });
+    if (!ok && !saveFailed) { saveFailed = true; showToast('Sauvegarde indisponible sur cet appareil'); }
+    if (ok) saveFailed = false;
   }
   saveData({ items }); // les outils et graines du départ sont dans le sac
 
@@ -141,13 +145,38 @@ export function gameScreen() {
 
   // --- Monde 3D ----------------------------------------------------------------
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-  renderer.shadowMap.enabled = true;
+  const lowPower = (navigator.hardwareConcurrency || 8) <= 4 || (navigator.deviceMemory || 8) <= 4;
+  renderer.shadowMap.enabled = !lowPower;
   const scene = new THREE.Scene();
   const env = createEnvironment(scene);
   const land = new Land();
   scene.add(land);
   land.restoreDug(data.dug);
   land.restoreLawn(data.lawn);
+  land.restoreRemoved(data.removedDecor);
+  const effects = createHitEffects(scene, root);
+
+  // Indicateur de remise en état, conservé visible sans masquer le monde.
+  const progressPill = el('div', 'hbox', {
+    position: 'absolute', left: '50%', top: 'calc(145px + env(safe-area-inset-top) / var(--s))',
+    transform: 'translateX(-50%)', alignItems: 'center', gap: '12px', padding: '8px 28px 12px',
+    borderRadius: '999px', background: C.CREAM_BTN, boxShadow: `0 5px 0 1px ${C.CREAM_LIP}`,
+    border: '4px solid rgba(255,255,255,.95)', pointerEvents: 'none', zIndex: 3,
+  });
+  progressPill.append(icon('leaf', 36, C.GREEN_FILL));
+  const progressLabel = label('', 30, C.TEXT, 'display');
+  progressPill.append(progressLabel);
+  root.appendChild(progressPill);
+  function refreshProgress(animate = false) {
+    const percent = Math.floor(land.lawnRatio() * 100);
+    progressLabel.textContent = percent === 0 && land.lawn.size ? 'Gazon < 1 %' : `Gazon ${percent} %`;
+    if (animate) progressPill.animate([
+      { transform: 'translateX(-50%) scale(1)' },
+      { transform: 'translateX(-50%) scale(1.12)', offset: 0.22 },
+      { transform: 'translateX(-50%) scale(1)' },
+    ], { duration: 460, easing: 'cubic-bezier(.34,1.56,.64,1)' });
+  }
+  refreshProgress(false);
 
   const player = new THREE.Group();
   player.position.copy(land.spawnPosition()); // à l'entrée du terrain
@@ -200,14 +229,37 @@ export function gameScreen() {
     return best;
   }
 
-  /** Le bouton d'action (ou F / Espace) : on frappe avec l'outil en main. Les effets arrivent à l'étape 8. */
+  function nearestOther(ownKind) {
+    let best = null;
+    let bestD = 1.1;
+    for (const node of land.decor) {
+      const kind = node.userData.kind;
+      if (kind === ownKind) continue;
+      const d = Math.hypot(node.position.x - player.position.x, node.position.z - player.position.z) - node.userData.radius;
+      if (d < bestD) { best = node; bestD = d; }
+    }
+    return best;
+  }
+
+  /** Le bouton d'action (ou F / Espace) : prépare le coup avec l'objet tenu. */
   function trySwing() {
     if (!equipped || !model || swingBusy || leaving || inventory.isOpen()) return;
-    swingTarget = nearestOfKind(info(equipped).target, SWING_REACH);
-    if (swingTarget) {
+    if (equipped === 'hammer') {
+      showToast('La pose de murs n’est pas disponible');
+      return;
+    }
+    if (equipped === 'grass_seed' && (items.grass_seed | 0) <= 0) {
+      showToast('Tu n’as plus de graines');
+      return;
+    }
+    const targetKind = info(equipped).target;
+    swingTarget = targetKind ? nearestOfKind(targetKind, SWING_REACH) : null;
+    swingWrong = swingTarget || equipped === 'shovel' || equipped === 'grass_seed' ? null : nearestOther(targetKind);
+    const face = swingTarget || swingWrong;
+    if (face) {
       // Le personnage se tourne vers ce qu'il va frapper.
-      const dx = swingTarget.position.x - player.position.x;
-      const dz = swingTarget.position.z - player.position.z;
+      const dx = face.position.x - player.position.x;
+      const dz = face.position.z - player.position.z;
       if (dx * dx + dz * dz > 0.001) model.rotation.y = Math.atan2(dx, dz);
     }
     if (!model.playSwing(equipped)) return;
@@ -216,8 +268,79 @@ export function gameScreen() {
   }
 
   function onSwingHit() {
-    const kind = swingTarget?.userData.kind;
-    audio.playHit(kind === 'tree' ? 'wood' : kind === 'rock' ? 'stone' : kind === 'tall_grass' ? 'grass' : 'miss');
+    const forward = new THREE.Vector3(Math.sin(model.rotation.y), 0, Math.cos(model.rotation.y));
+    if (equipped === 'grass_seed') {
+      const result = land.sowArea(player.position.clone().addScaledVector(forward, 1.2), (items.grass_seed | 0) > 0 ? 9 : 0);
+      if (result.status === 'ok') {
+        effects.sow(new THREE.Vector3(result.pos.x, result.pos.y, result.pos.z), player.position);
+        items.grass_seed = Math.max(0, (items.grass_seed | 0) - 1);
+        saveData({ items, dug: land.getDug(), lawn: land.getLawn() });
+        inventory.setItems(items);
+        refreshProgress(true);
+        showToast('Le gazon va pousser…');
+        audio.playHit('grass');
+      } else {
+        effects.miss(new THREE.Vector3(result.pos.x, result.pos.y, result.pos.z));
+        showToast(result.status === 'lawn' ? 'Le gazon a déjà poussé ici' : 'Laboure d’abord la terre avec la pelle');
+        audio.playHit('miss');
+      }
+      return;
+    }
+
+    if (swingTarget && land.decor.includes(swingTarget)) {
+      const target = swingTarget;
+      const kind = target.userData.kind;
+      target.userData.hp = Math.max(0, (target.userData.hp | 0) - 1);
+      audio.playHit(kind === 'tree' ? 'wood' : kind === 'rock' ? 'stone' : 'grass');
+      if (target.userData.hp === 0) {
+        const [itemId, amount] = dropFor(kind, target.userData.radius > 0.75);
+        const at = target.position.clone();
+        land.removeDecor(target);
+        effects.hitTarget(target, player.position, { kind, lethal: true });
+        items[itemId] = (items[itemId] | 0) + amount;
+        if (kind === 'tall_grass') items.grass_seed = (items.grass_seed | 0) + 3;
+        saveData({ items, removedDecor: land.getRemovedDecor() });
+        inventory.setItems(items);
+        bounce(bagButton);
+        effects.reward(at, amount, info(itemId).name);
+        if (kind === 'tall_grass') effects.reward(at.clone().add(new THREE.Vector3(0, 0.35, 0)), 3, info('grass_seed').name);
+        audio.playPickup();
+      } else {
+        effects.hitTarget(target, player.position, { kind });
+      }
+      return;
+    }
+
+    if (equipped === 'shovel') {
+      const result = land.digArea(player.position.clone().addScaledVector(forward, 1.2));
+      const pos = new THREE.Vector3(result.pos.x, result.pos.y, result.pos.z);
+      if (result.status === 'ok') {
+        effects.dig(pos);
+        saveData({ dug: land.getDug(), lawn: land.getLawn() });
+        audio.playHit('dig');
+      } else {
+        effects.miss(pos);
+        const messages = {
+          already: 'Cette terre est déjà retournée', lawn: 'Le gazon pousse ici, c’est tout propre !',
+          grass: 'Fauche d’abord les hautes herbes', blocked: 'Il y a quelque chose sur le passage',
+          outside: 'Creuse plutôt sur ton terrain',
+        };
+        showToast(messages[result.status] || messages.outside);
+        audio.playHit('miss');
+      }
+      return;
+    }
+
+    if (swingWrong && land.decor.includes(swingWrong)) {
+      const kind = swingWrong.userData.kind;
+      effects.miss(swingWrong.position, true);
+      const needed = toolForTarget(kind);
+      if (needed) showToast(`Il te faut ${info(needed).the} pour ça`);
+      audio.playHit('wrong');
+      return;
+    }
+    effects.miss(player.position.clone().addScaledVector(forward, 0.9));
+    audio.playHit('miss');
   }
 
   // --- Boucle ------------------------------------------------------------------
@@ -230,7 +353,7 @@ export function gameScreen() {
 
   function resize() {
     const rect = canvas.getBoundingClientRect();
-    const ratio = Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO);
+    const ratio = Math.min(window.devicePixelRatio || 1, lowPower ? 1.15 : MAX_PIXEL_RATIO);
     const w = Math.round(rect.width * ratio);
     const h = Math.round(rect.height * ratio);
     if (!w || !h || (w === width && h === height)) return !!(w && h);
@@ -297,6 +420,8 @@ export function gameScreen() {
     updatePlayer(delta);
     updateCamera(delta);
     model?.update(delta);
+    land.update(delta);
+    effects.update(delta, camera);
     renderer.render(scene, camera);
   }
 
@@ -329,10 +454,24 @@ export function gameScreen() {
   function leave() {
     if (leaving) return;
     leaving = true;
+    saveData({ items, equipped, dug: land.getDug(), lawn: land.getLawn(), removedDecor: land.getRemovedDecor() });
     audio.stopAmbience();
     goto('play_menu');
   }
   back.addEventListener('click', leave);
+
+  const onVisibility = () => {
+    if (document.hidden) {
+      cancelAnimationFrame(raf);
+      raf = 0;
+      touch.reset();
+      saveData({ items, equipped, dug: land.getDug(), lawn: land.getLawn(), removedDecor: land.getRemovedDecor() });
+    } else if (alive && !raf) {
+      last = performance.now();
+      raf = requestAnimationFrame(render);
+    }
+  };
+  document.addEventListener('visibilitychange', onVisibility);
 
   return {
     root,
@@ -344,8 +483,10 @@ export function gameScreen() {
       window.removeEventListener('keydown', onKey);
       window.removeEventListener('keyup', onKey);
       window.removeEventListener('blur', onBlur);
+      document.removeEventListener('visibilitychange', onVisibility);
       touch.destroy();
       audio.stopAmbience();
+      effects.dispose();
       model?.dispose();
       land.dispose();
       env.dispose();

@@ -159,6 +159,9 @@ export class Land extends THREE.Group {
     this.decor = [];
     this.dug = new Set(); // "x,z" : terre retournée
     this.lawn = new Set(); // "x,z" : gazon semé
+    this.removedDecor = new Set(); // identifiants déterministes des arbres, rochers et herbes récoltés
+    this._decorCounts = {};
+    this._growth = new Map(); // cellule -> temps écoulé depuis le semis
     this._disposables = [];
     this._bark = this._mat('#96602F');
     this._buildGround();
@@ -187,8 +190,112 @@ export class Land extends THREE.Group {
     return this.decor.some((d) => d.userData.kind === 'tall_grass' && Math.hypot(d.position.x - x, d.position.z - z) < radius);
   }
 
+  /** Retire les éléments déjà récoltés lors d'une partie précédente. */
+  restoreRemoved(ids = []) {
+    const removed = new Set((Array.isArray(ids) ? ids : []).map(String));
+    for (const node of [...this.decor]) {
+      if (!removed.has(String(node.userData.id))) continue;
+      this.removeDecor(node);
+      node.removeFromParent();
+    }
+  }
+
+  /** Cases du terrain enregistrées sous la forme [[x, z], ...]. */
+  getDug() { return [...this.dug].map((k) => k.split(',').map(Number)); }
+  getLawn() { return [...this.lawn].map((k) => k.split(',').map(Number)); }
+  getRemovedDecor() { return [...this.removedDecor]; }
+
+  /** Part des cases labourables recouvertes de gazon, entre 0 et 1. */
+  lawnRatio() {
+    if (!this._reachableCells) {
+      let count = 0;
+      for (let x = 0; x < SOIL_W; x++) for (let z = 0; z < SOIL_H; z++) {
+        if (this._inPlotCell(x + SOIL_X0, z + SOIL_Z0)) count++;
+      }
+      this._reachableCells = Math.max(1, count);
+    }
+    return this.lawn.size / this._reachableCells;
+  }
+
+  _inPlotCell(x, z) {
+    return this.plotContains(x + 0.5, z + 0.5, 0.6)
+      && x >= SOIL_X0 && z >= SOIL_Z0 && x < SOIL_X0 + SOIL_W && z < SOIL_Z0 + SOIL_H;
+  }
+
+  /** Creuse une zone 3 x 3 devant le joueur. Refuse les bords, obstacles et herbes hautes. */
+  digArea(pos) {
+    const mx = Math.floor(pos.x);
+    const mz = Math.floor(pos.z);
+    let done = 0;
+    let centerStatus = 'outside';
+    for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+      const x = mx + dx;
+      const z = mz + dz;
+      const key = `${x},${z}`;
+      let status = 'ok';
+      if (!this._inPlotCell(x, z)) status = 'outside';
+      else if (this.lawn.has(key)) status = 'lawn';
+      else if (this.dug.has(key)) status = 'already';
+      else {
+        const cx = x + 0.5;
+        const cz = z + 0.5;
+        if (this.obstacles.some((o) => Math.hypot(o.x - cx, o.z - cz) < o.r + 0.45)) status = 'blocked';
+        else if (this.tallGrassNear(cx, cz, 0.72)) status = 'grass';
+      }
+      if (status === 'ok') {
+        this.dug.add(key);
+        this.setSoil(x, z, 0.25);
+        done++;
+      } else if (dx === 0 && dz === 0) centerStatus = status;
+    }
+    return { done, status: done ? 'ok' : centerStatus, pos: { x: mx + 0.5, y: 0, z: mz + 0.5 } };
+  }
+
+  /** Sème jusqu'à neuf cases labourées d'une zone 3 x 3. Une graine par geste. */
+  sowArea(pos, maxSeeds = 9) {
+    const mx = Math.floor(pos.x);
+    const mz = Math.floor(pos.z);
+    let done = 0;
+    let sawLawn = false;
+    const limit = Math.max(0, Math.min(9, maxSeeds | 0));
+    for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+      const x = mx + dx;
+      const z = mz + dz;
+      const key = `${x},${z}`;
+      if (this.lawn.has(key)) sawLawn = true;
+      else if (this.dug.has(key) && done < limit) {
+        this.dug.delete(key);
+        this.lawn.add(key);
+        this._growth.set(key, Math.hypot(dx, dz) * 0.08);
+        this.setSoil(x, z, 0.5);
+        done++;
+      }
+    }
+    return {
+      done,
+      status: done ? 'ok' : sawLawn ? 'lawn' : limit <= 0 ? 'no_seeds' : 'not_dug',
+      pos: { x: mx + 0.5, y: 0, z: mz + 0.5 },
+    };
+  }
+
+  /** Avance la pousse du gazon et renvoie les cellules qui viennent de finir. */
+  update(delta) {
+    const finished = [];
+    for (const [key, age] of this._growth) {
+      const next = age + delta;
+      const [x, z] = key.split(',').map(Number);
+      const t = THREE.MathUtils.clamp((next - 1) / 3, 0, 1);
+      const smooth = t * t * (3 - 2 * t);
+      this.setSoil(x, z, 0.5 + 0.5 * smooth);
+      if (next >= 4) { this._growth.delete(key); finished.push({ x: x + 0.5, y: 0.2, z: z + 0.5 }); }
+      else this._growth.set(key, next);
+    }
+    return finished;
+  }
+
   /** Retire un arbre, un caillou ou une touffe du décor : il ne bloque plus le passage. */
   removeDecor(node) {
+    if (node.userData.id) this.removedDecor.add(node.userData.id);
     const i = this.obstacles.findIndex((o) => Math.abs(o.x - node.position.x) < 0.01 && Math.abs(o.z - node.position.z) < 0.01);
     if (i >= 0) this.obstacles.splice(i, 1);
     const j = this.decor.indexOf(node);
@@ -426,7 +533,9 @@ export class Land extends THREE.Group {
   }
 
   _addDecor(node, kind, hp, radius, solid) {
-    node.userData = { kind, hp, radius };
+    const index = this._decorCounts[kind] || 0;
+    this._decorCounts[kind] = index + 1;
+    node.userData = { kind, hp, radius, id: `${kind}:${index}` };
     this.decor.push(node);
     if (solid) this.obstacles.push({ x: node.position.x, z: node.position.z, r: radius });
   }

@@ -14,7 +14,7 @@ export const ITEMS = {
   shovel: { name: 'Pelle', the: 'la pelle', desc: 'Pour creuser la terre.', icon: 'shovel', target: 'ground' },
   hammer: {
     name: 'Marteau', the: 'le marteau', icon: 'hammer',
-    desc: "Pour construire ta maison mur par mur. Frappe devant toi pour poser un mur (2 bois), frappe un mur pour le retirer.",
+    desc: "Outil de construction conservé dans le sac. La pose de murs n’est pas disponible dans cette version.",
   },
   grass_seed: {
     name: 'Graines de gazon', the: 'les graines de gazon', icon: 'seeds',

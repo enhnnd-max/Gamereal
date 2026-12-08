@@ -256,8 +256,10 @@ export class CharacterModel extends THREE.Group {
     const root = this._hair;
     const m = this.mats.hair;
     root.clear();
-    const cap = group(root, [0, 0.01, 0]);
+    // Un peu reculée et agrandie vers l'arrière, sinon le haut du crâne traverse les cheveux.
+    const cap = group(root, [0, 0.02, -0.025]);
     cap.rotation.x = rad(-25);
+    cap.scale.set(1.03, 1.07, 1.07);
     add(cap, dome(0.345), m);
     add(cap, domeBase(0.345), m);
     if (![4, 5, 7].includes(style)) add(root, sphere(0.12), m, [0, 0.14, 0.27], [1.2, 0.45, 0.55]); // frange

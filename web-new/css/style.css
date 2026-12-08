@@ -52,3 +52,22 @@ body{font-family:"Nunito",system-ui,sans-serif;font-weight:600;font-size:40px;co
 .press:hover{filter:brightness(1.03)}
 .press:active{transform:scale(.95);transition:transform .08s ease-out}
 .card-head{display:flex;align-items:center;margin-bottom:30px}
+
+/* Création et personnalisation du personnage. */
+.key{height:76px;min-width:0;border-width:3px;border-radius:24px;box-shadow:0 5px 0 1px var(--lip);font-family:"Fredoka",sans-serif;font-weight:700}
+.key:active{box-shadow:0 2px 0 1px var(--lip)}
+.name-field{align-self:center;width:800px;height:100px;border:6px solid var(--beige);border-radius:60px;background:var(--card);padding:0 40px;
+  text-align:center;font-family:"Fredoka",sans-serif;font-weight:700;font-size:54px;color:var(--text);caret-color:var(--green);outline:none;-webkit-user-select:text;user-select:text}
+.name-field:focus{border-color:var(--green-fill)}
+.name-field::placeholder{color:var(--text-soft)}
+.toggle{--c:var(--cream-btn);--lip:var(--cream-lip)}
+.toggle.on{--c:var(--yellow);--lip:var(--yellow-lip)}
+.tab{flex:1 1 auto;min-width:0;height:84px;border-radius:42px;box-shadow:0 6px 0 1px var(--lip);font-family:"Fredoka",sans-serif;font-weight:700;font-size:24px}
+.tile{width:150px;height:150px;flex:none;border-radius:42px;box-shadow:0 6px 0 1px var(--lip);overflow:hidden}
+.tile img{width:122px;height:122px;pointer-events:none}
+.tile img:not([src]){visibility:hidden}
+.swatch{width:88px;height:88px;flex:none;border-radius:50%;border:5px solid rgba(255,255,255,.95);box-shadow:0 3px 3px rgba(0,0,0,.12);padding:0}
+.swatch.on{border:8px solid var(--text)}
+.scroll{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:26px;touch-action:pan-y;padding:4px}
+.scroll *{touch-action:pan-y}
+.scroll>*{flex:none}

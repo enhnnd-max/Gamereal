@@ -6,7 +6,7 @@ Le nouveau jeu est dans `web-new/` (JavaScript, sans étape de build ; Three.js 
 L'ancien export Godot est conservé dans `web/` (le site actuel, inchangé).
 
 - [x] 3. Personnage 3D : modèle, options, aperçu
-- [ ] 4. Création et personnalisation du personnage
+- [x] 4. Création et personnalisation du personnage
 - [ ] 5. Le terrain : sol, route, clôture, forêt, ciel, herbe
 - [ ] 6. Monde jouable : joueur, caméra, joystick, collisions
 - [ ] 7. Objets, outils et sac

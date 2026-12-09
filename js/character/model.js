@@ -591,9 +591,8 @@ export class CharacterModel extends THREE.Group {
     this._extra = this._extra.filter((step) => !step(delta));
     this._updateBlink(delta);
     this._animateLimbs(delta);
-    const run = smooth(0.5, 0.9, this.walkAmount);
     const move = smooth(0, 0.3, this.walkAmount);
-    const bob = 0.006 * this._breath + Math.sin(this._walkT * 2 - 1.2) * lerp(0.004, 0.01, run) * move;
+    const bob = 0.006 * this._breath + Math.sin(this._walkT * 2 - 1.2) * 0.004 * move;
     this._head.position.copy(this._headOffset).y += bob;
   }
 
@@ -614,7 +613,7 @@ export class CharacterModel extends THREE.Group {
     }
   }
 
-  // Marche, course, repos et coups d'outil. Tout est calculé en angles puis recopié sur les os (_applyRig).
+  // Marche, repos et coups d'outil. Tout est calculé en angles puis recopié sur les os (_applyRig).
   // Convention : rotation x négative = membre vers l'avant ; buste penché en avant = x positif.
   //
   // Déplacement (refait) : un seul cycle de pas de phase ph (0 = talon gauche posé devant, π = talon droit posé).
@@ -625,8 +624,7 @@ export class CharacterModel extends THREE.Group {
   _animateLimbs(delta) {
     const w = this.walkAmount;
     const move = smooth(0, 0.3, w); // 0 = immobile, 1 = marche établie
-    const run = 0; // la course est désactivée pour l'instant : marche seulement (pour la réactiver : smooth(0.55, 0.95, w))
-    const A = move * lerp(0.5, 0.8, run); // ouverture de la cuisse
+    const A = move * 0.5; // ouverture de la cuisse
     const speed = (FULL_SPEED * w) / Math.max(0.2, this.scale.x); // m/s dans le repère du modèle
     const stride = 4 * LEG_LEN * Math.sin(Math.max(A, 0.12)); // longueur d'un cycle complet (deux pas)
     this._walkT = (this._walkT + delta * Math.min(14, (TAU * speed) / stride)) % TAU;
@@ -639,12 +637,12 @@ export class CharacterModel extends THREE.Group {
     const still = (1 - move) * (this._swing || this._pickup ? 0 : 1);
 
     // --- Pose de base : bras en opposition avec les jambes, ou outil porté devant soi ---
-    const B = move * lerp(0.5, 0.95, run); // balancement d'épaule
-    const spread = 0.06 + (0.04 + 0.12 * run) * move;
+    const B = move * 0.5; // balancement d'épaule
+    const spread = 0.06 + 0.04 * move;
     const idle = (1 - move) * 0.03;
-    const armX = (side) => -side * B * Math.cos(ph - 0.35) - 0.12 * run * move
+    const armX = (side) => -side * B * Math.cos(ph - 0.35)
       + Math.sin(this._time * 1.3 + (side > 0 ? 0 : 1.2)) * idle;
-    const elbow = (x) => -(0.16 + 0.22 * move + 0.5 * run * move) - Math.max(0, -x) * 0.5;
+    const elbow = (x) => -(0.16 + 0.22 * move) - Math.max(0, -x) * 0.5;
     const xl = armX(-1); // le bras « Left » part à l'inverse de la jambe « Left »
     const xr = armX(1);
     const free = { r: [xr, spread, elbow(xr)], l: [xl, spread, elbow(xl)] };
@@ -652,7 +650,7 @@ export class CharacterModel extends THREE.Group {
     let base = {
       r: mixArr(free.r, carryR, hold), l: free.l,
       tool: -2.7 + 0.12 * cs * move + Math.sin(this._time * 1.7) * 0.03 * (1 - move),
-      lean: lerp(0.04, 0.2, run) * move, twist: lat * cs * lerp(0.22, 0.4, run) * move, crouch: 0, step: 0,
+      lean: 0.04 * move, twist: lat * cs * 0.22 * move, crouch: 0, step: 0,
     };
     this._basePose = base;
 
@@ -693,17 +691,16 @@ export class CharacterModel extends THREE.Group {
     const lean = pose.lean + 0.22 * crouch;
 
     // --- Jambes : u = avancement du pas de cette jambe (0 = talon posé devant, ~0,6 = décollage, ~0,72 = genou le plus plié) ---
-    const kSwing = move * lerp(0.95, 1.55, run);
-    const kLoad = move * lerp(0.16, 0.4, run);
-    const kMid = move * run * 0.35; // en course, le genou amortit l'appui
+    const kSwing = move * 0.95;
+    const kLoad = move * 0.16;
     const comp = Math.max(move, 0.8 * Math.min(1, crouch * 8)); // part de l'angle de jambe retirée au pied
     const legPose = (phase, front) => {
       const u = (phase / TAU) % 1;
       const thigh = -A * Math.asin(0.9 * Math.cos(TAU * u)) / ASIN_SOFT - 0.04 * move - 0.6 * crouch - pose.step * front;
-      const kneeBend = 0.04 * move + kLoad * bump(u, 0.1, 0.07) + kMid * bump(u, 0.28, 0.1) + kSwing * bump(u, 0.72, 0.13)
+      const kneeBend = 0.04 * move + kLoad * bump(u, 0.1, 0.07) + kSwing * bump(u, 0.72, 0.13)
         + 1.2 * crouch + pose.step * 0.3 * Math.max(0, front);
       // Angle voulu du pied par rapport au sol : pointe relevée au contact, à plat, talon qui se lève, puis pointe relevée en balancier.
-      const footAbs = move * (-lerp(0.2, 0.1, run) * bump(u, 0, 0.06) + lerp(0.5, 0.6, run) * bump(u, 0.58, 0.09) - 0.1 * bump(u, 0.88, 0.07));
+      const footAbs = move * (-0.2 * bump(u, 0, 0.06) + 0.5 * bump(u, 0.58, 0.09) - 0.1 * bump(u, 0.88, 0.07));
       return { thigh, kneeBend, foot: footAbs - (thigh + kneeBend) * comp };
     };
     this._legL.pose = legPose(ph, 1);
@@ -713,15 +710,15 @@ export class CharacterModel extends THREE.Group {
     const hipY = ({ thigh, kneeBend }) => L1 * Math.cos(thigh) + L2 * Math.cos(thigh + kneeBend);
     const lowest = Math.max(hipY(this._legL.pose), hipY(this._legR.pose));
     // Le bassin descend quand les jambes sont écartées et remonte quand elles se croisent ; en course, il flotte un peu entre deux appuis.
-    const baseY = (lowest - (L1 + L2)) * lerp(0.85, 0.5, run) + 0.02 * run * move * Math.abs(cs);
+    const baseY = (lowest - (L1 + L2)) * 0.85;
 
     // --- Bassin et buste : le bassin tourne avec la jambe avant, retombe côté balancier et se décale sur l'appui ---
     const shift = Math.sin(this._time * 0.7) * still; // petit transfert de poids à l'arrêt
     const gait = {
-      sn, cs, move, run,
-      hipYaw: -lat * cs * lerp(0.08, 0.14, run) * move,
-      hipRoll: lat * (sn * lerp(0.04, 0.06, run) * move + 0.012 * shift),
-      sway: lat * (sn * lerp(0.014, 0.01, run) * move + 0.01 * shift),
+      sn, cs, move,
+      hipYaw: -lat * cs * 0.08 * move,
+      hipRoll: lat * (sn * 0.04 * move + 0.012 * shift),
+      sway: lat * (sn * 0.014 * move + 0.01 * shift),
     };
 
     this._pose = pose;
@@ -740,7 +737,7 @@ export class CharacterModel extends THREE.Group {
   // Les os n'ont aucune rotation de repos : on tourne directement autour des axes du personnage.
   _applyRig(pose, lean, g) {
     const set = (name, q) => this._bones[name]?.quaternion.copy(q);
-    const { sn, move, run, hipYaw, hipRoll } = g;
+    const { sn, move, hipYaw, hipRoll } = g;
     this._setArm('Left', pose.l[0], pose.l[1], pose.l[2]);
     this._setArm('Right', pose.r[0], pose.r[1], pose.r[2]);
     for (const [side, leg] of [['Left', this._legL], ['Right', this._legR]]) {
@@ -761,7 +758,7 @@ export class CharacterModel extends THREE.Group {
     // La tête reste droite quand le buste se penche, avec un léger regard autour au repos.
     const look = Math.sin(this._time * 0.55) * 0.14 * (1 - move) * (this._swing ? 0 : 1);
     set('Neck', q(-lean * 0.35, -twist * 0.25 - hipYaw * 0.3, 0));
-    set('Head', q(-lean * 0.3 - 0.06 * run * move, look - twist * 0.2 - hipYaw * 0.3, -sn * 0.01 * move));
+    set('Head', q(-lean * 0.3, look - twist * 0.2 - hipYaw * 0.3, -sn * 0.01 * move));
     this._body.position.set(g.sway, this._baseY + this._bounceY, 0);
     this._body.rotation.x = 0;
     this._body.scale.set(1, 1, 1);

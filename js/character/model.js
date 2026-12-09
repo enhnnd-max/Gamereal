@@ -637,12 +637,12 @@ export class CharacterModel extends THREE.Group {
     const still = (1 - move) * (this._swing || this._pickup ? 0 : 1);
 
     // --- Pose de base : bras en opposition avec les jambes, ou outil porté devant soi ---
-    const B = move * 0.5; // balancement d'épaule
-    const spread = 0.06 + 0.04 * move;
+    const B = move * 0.8; // balancement d'épaule
+    const spread = 0.06 + 0.06 * move;
     const idle = (1 - move) * 0.03;
     const armX = (side) => -side * B * Math.cos(ph - 0.35)
       + Math.sin(this._time * 1.3 + (side > 0 ? 0 : 1.2)) * idle;
-    const elbow = (x) => -(0.16 + 0.22 * move) - Math.max(0, -x) * 0.5;
+    const elbow = (x) => -(0.16 + 0.4 * move) - Math.max(0, -x) * 0.5;
     const xl = armX(-1); // le bras « Left » part à l'inverse de la jambe « Left »
     const xr = armX(1);
     const free = { r: [xr, spread, elbow(xr)], l: [xl, spread, elbow(xl)] };
@@ -650,7 +650,7 @@ export class CharacterModel extends THREE.Group {
     let base = {
       r: mixArr(free.r, carryR, hold), l: free.l,
       tool: -2.7 + 0.12 * cs * move + Math.sin(this._time * 1.7) * 0.03 * (1 - move),
-      lean: 0.04 * move, twist: lat * cs * 0.22 * move, crouch: 0, step: 0,
+      lean: 0.09 * move, twist: lat * cs * 0.5 * move, crouch: 0, step: 0,
     };
     this._basePose = base;
 
@@ -710,15 +710,15 @@ export class CharacterModel extends THREE.Group {
     const hipY = ({ thigh, kneeBend }) => L1 * Math.cos(thigh) + L2 * Math.cos(thigh + kneeBend);
     const lowest = Math.max(hipY(this._legL.pose), hipY(this._legR.pose));
     // Le bassin descend quand les jambes sont écartées et remonte quand elles se croisent ; en course, il flotte un peu entre deux appuis.
-    const baseY = (lowest - (L1 + L2)) * 0.85;
+    const baseY = (lowest - (L1 + L2)) * 1.1;
 
     // --- Bassin et buste : le bassin tourne avec la jambe avant, retombe côté balancier et se décale sur l'appui ---
     const shift = Math.sin(this._time * 0.7) * still; // petit transfert de poids à l'arrêt
     const gait = {
       sn, cs, move,
-      hipYaw: -lat * cs * 0.08 * move,
-      hipRoll: lat * (sn * 0.04 * move + 0.012 * shift),
-      sway: lat * (sn * 0.014 * move + 0.01 * shift),
+      hipYaw: -lat * cs * 0.14 * move,
+      hipRoll: lat * (sn * 0.06 * move + 0.012 * shift),
+      sway: lat * (sn * 0.02 * move + 0.01 * shift),
     };
 
     this._pose = pose;
@@ -752,9 +752,9 @@ export class CharacterModel extends THREE.Group {
     const breath = this._breath * 0.012;
     const twist = pose.twist;
     // Le buste se redresse : il annule la bascule du bassin pour que les épaules restent presque horizontales.
-    set('Spine', q(lean * 0.3, -twist * 0.3, -hipRoll * 0.7));
-    set('Spine1', q(lean * 0.35 + breath, twist * 0.4, -hipRoll * 0.2));
-    set('Spine2', q(lean * 0.35 + breath, twist * 0.6, -hipRoll * 0.1));
+    set('Spine', q(lean * 0.3, -twist * 0.3, -hipRoll * 0.5));
+    set('Spine1', q(lean * 0.35 + breath, twist * 0.4, -hipRoll * 0.4));
+    set('Spine2', q(lean * 0.35 + breath, twist * 0.6, -hipRoll * 0.3));
     // La tête reste droite quand le buste se penche, avec un léger regard autour au repos.
     const look = Math.sin(this._time * 0.55) * 0.14 * (1 - move) * (this._swing ? 0 : 1);
     set('Neck', q(-lean * 0.35, -twist * 0.25 - hipYaw * 0.3, 0));

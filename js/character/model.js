@@ -7,10 +7,10 @@ import { clone as cloneRig } from 'three/addons/utils/SkeletonUtils.js';
 import { COLORS, sanitize } from './options.js';
 import { add, addBar, sphere, capsule, disc, cone, box, torus, arc, sector, star, heart, dome, domeBase } from './meshes.js';
 
-const FULL_SPEED = 1.8; // vitesse de marche (m/s) quand walkAmount vaut 1 (même valeur que WALK_SPEED dans screens/game.js)
+const FULL_SPEED = 1.5; // vitesse de marche (m/s) quand walkAmount vaut 1 (même valeur que WALK_SPEED dans screens/game.js)
 const TAU = Math.PI * 2;
 const LEG_LEN = 0.571; // cuisse + jambe, en unités du modèle
-const ASIN_SOFT = Math.asin(0.9); // onde de cuisse presque triangulaire (vitesse régulière → le pied ne glisse pas sur le sol)
+const ASIN_SOFT = Math.asin(0.7); // onde de cuisse presque triangulaire (vitesse régulière → le pied ne glisse pas sur le sol)
 const MODEL_URL = 'assets/models/player_rigged.glb';
 const ARM_DOWN = 1.30; // bras baissés depuis la pose en T (rad)
 const HEAD_Y = 1.065;
@@ -624,7 +624,7 @@ export class CharacterModel extends THREE.Group {
   _animateLimbs(delta) {
     const w = this.walkAmount;
     const move = smooth(0, 0.3, w); // 0 = immobile, 1 = marche établie
-    const A = move * 0.5; // ouverture de la cuisse
+    const A = move * 0.45; // ouverture de la cuisse
     const speed = (FULL_SPEED * w) / Math.max(0.2, this.scale.x); // m/s dans le repère du modèle
     const stride = 4 * LEG_LEN * Math.sin(Math.max(A, 0.12)); // longueur d'un cycle complet (deux pas)
     this._walkT = (this._walkT + delta * Math.min(14, (TAU * speed) / stride)) % TAU;
@@ -696,8 +696,8 @@ export class CharacterModel extends THREE.Group {
     const comp = Math.max(move, 0.8 * Math.min(1, crouch * 8)); // part de l'angle de jambe retirée au pied
     const legPose = (phase, front) => {
       const u = (phase / TAU) % 1;
-      const thigh = -A * Math.asin(0.9 * Math.cos(TAU * u)) / ASIN_SOFT - 0.04 * move - 0.6 * crouch - pose.step * front;
-      const kneeBend = 0.04 * move + kLoad * bump(u, 0.1, 0.07) + kSwing * bump(u, 0.72, 0.13)
+      const thigh = -A * Math.asin(0.7 * Math.cos(TAU * u)) / ASIN_SOFT - 0.04 * move - 0.6 * crouch - pose.step * front;
+      const kneeBend = 0.04 * move + kLoad * bump(u, 0.1, 0.09) + kSwing * bump(u, 0.72, 0.15)
         + 1.2 * crouch + pose.step * 0.3 * Math.max(0, front);
       // Angle voulu du pied par rapport au sol : pointe relevée au contact, à plat, talon qui se lève, puis pointe relevée en balancier.
       const footAbs = move * (-0.2 * bump(u, 0, 0.06) + 0.5 * bump(u, 0.58, 0.09) - 0.1 * bump(u, 0.88, 0.07));

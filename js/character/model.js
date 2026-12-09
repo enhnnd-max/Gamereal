@@ -7,7 +7,7 @@ import { clone as cloneRig } from 'three/addons/utils/SkeletonUtils.js';
 import { COLORS, sanitize } from './options.js';
 import { add, addBar, sphere, capsule, disc, cone, box, torus, arc, sector, star, heart, dome, domeBase } from './meshes.js';
 
-const FULL_SPEED = 3.4; // vitesse (m/s) quand walkAmount vaut 1
+const FULL_SPEED = 1.8; // vitesse de marche (m/s) quand walkAmount vaut 1 (même valeur que WALK_SPEED dans screens/game.js)
 const TAU = Math.PI * 2;
 const LEG_LEN = 0.571; // cuisse + jambe, en unités du modèle
 const ASIN_SOFT = Math.asin(0.9); // onde de cuisse presque triangulaire (vitesse régulière → le pied ne glisse pas sur le sol)
@@ -625,8 +625,8 @@ export class CharacterModel extends THREE.Group {
   _animateLimbs(delta) {
     const w = this.walkAmount;
     const move = smooth(0, 0.3, w); // 0 = immobile, 1 = marche établie
-    const run = smooth(0.55, 0.95, w); // 0 = marche, 1 = course
-    const A = move * lerp(0.42, 0.8, run); // ouverture de la cuisse
+    const run = 0; // la course est désactivée pour l'instant : marche seulement (pour la réactiver : smooth(0.55, 0.95, w))
+    const A = move * lerp(0.5, 0.8, run); // ouverture de la cuisse
     const speed = (FULL_SPEED * w) / Math.max(0.2, this.scale.x); // m/s dans le repère du modèle
     const stride = 4 * LEG_LEN * Math.sin(Math.max(A, 0.12)); // longueur d'un cycle complet (deux pas)
     this._walkT = (this._walkT + delta * Math.min(14, (TAU * speed) / stride)) % TAU;

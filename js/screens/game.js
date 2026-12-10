@@ -310,38 +310,65 @@ export function gameScreen() {
   }
 
   function createConcreteTexture(length, height) {
+    const size = 512;
     const canvasTexture = document.createElement('canvas');
-    canvasTexture.width = 256;
-    canvasTexture.height = 256;
+    canvasTexture.width = size;
+    canvasTexture.height = size;
     const ctx = canvasTexture.getContext('2d');
-    ctx.fillStyle = '#b9bbb7';
-    ctx.fillRect(0, 0, 256, 256);
+    ctx.fillStyle = '#b9bab7';
+    ctx.fillRect(0, 0, size, size);
+    let seed = 872341;
+    const random = () => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 4294967296;
+    };
 
-    // Soft cloudy patches give the cement body; restrained grain keeps it concrete, not noisy.
-    for (let i = 0; i < 110; i++) {
-      const x = (i * 83 + 17) % 256;
-      const y = (i * 149 + 61) % 256;
-      const radius = 7 + (i % 18);
-      const light = i % 2 === 0;
-      ctx.fillStyle = light ? 'rgba(245,246,243,.045)' : 'rgba(87,91,91,.035)';
-      ctx.beginPath();
-      ctx.ellipse(x, y, radius * 1.2, radius * 0.75, (i % 9) * 0.18, 0, Math.PI * 2);
-      ctx.fill();
+    // Low-contrast cloudy cement tones, like carefully finished architectural concrete.
+    for (let i = 0; i < 170; i++) {
+      const x = random() * size;
+      const y = random() * size;
+      const radius = 14 + random() * 66;
+      const light = random() > 0.52;
+      const gradient = ctx.createRadialGradient(x, y, 0, x, y, radius);
+      gradient.addColorStop(0, light ? 'rgba(250,250,247,.12)' : 'rgba(82,86,87,.09)');
+      gradient.addColorStop(1, light ? 'rgba(250,250,247,0)' : 'rgba(82,86,87,0)');
+      ctx.fillStyle = gradient;
+      ctx.fillRect(x - radius, y - radius, radius * 2, radius * 2);
     }
-    for (let i = 0; i < 8200; i++) {
-      const x = (i * 73 + 19) % 256;
-      const y = (i * 151 + 47) % 256;
+    // Whisper-soft vertical pour marks; irregular enough to avoid a tiled or striped look.
+    for (let i = 0; i < 18; i++) {
+      const x = random() * size;
+      ctx.strokeStyle = i % 3 ? 'rgba(76,80,81,.035)' : 'rgba(255,255,255,.055)';
+      ctx.lineWidth = 0.6 + random() * 2.1;
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.bezierCurveTo(x - 8 + random() * 16, size * 0.32, x - 7 + random() * 14, size * 0.68, x - 5 + random() * 10, size);
+      ctx.stroke();
+    }
+    // Fine, non-repeating mineral grain and a restrained scattering of tiny stone flecks.
+    for (let i = 0; i < 19000; i++) {
+      const x = (i * 173 + 19) % size;
+      const y = (i * 311 + 47) % size;
       const alpha = i % 5 === 0 ? 0.10 : 0.035;
-      ctx.fillStyle = i % 3 ? `rgba(78,82,82,${alpha})` : `rgba(255,255,255,${alpha})`;
+      ctx.fillStyle = i % 3 ? `rgba(73,77,78,${alpha})` : `rgba(255,255,255,${alpha})`;
       ctx.fillRect(x, y, 1, 1);
     }
-    for (let i = 0; i < 480; i++) {
-      const x = (i * 137 + 29) % 256;
-      const y = (i * 97 + 113) % 256;
-      const radius = 0.45 + (i % 4) * 0.28;
-      ctx.fillStyle = i % 2 ? 'rgba(79,83,82,.20)' : 'rgba(242,243,240,.30)';
+    for (let i = 0; i < 1800; i++) {
+      const x = random() * size;
+      const y = random() * size;
+      const radius = 0.45 + random() * 1.35;
+      ctx.fillStyle = random() > 0.52 ? 'rgba(79,82,82,.16)' : 'rgba(247,247,244,.23)';
       ctx.beginPath();
-      ctx.arc(x, y, radius, 0, Math.PI * 2);
+      ctx.ellipse(x, y, radius, radius * (0.5 + random() * 0.7), random() * Math.PI, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    for (let i = 0; i < 100; i++) {
+      const x = random() * size;
+      const y = random() * size;
+      const radius = 0.7 + random() * 1.8;
+      ctx.fillStyle = 'rgba(64,68,69,.14)';
+      ctx.beginPath();
+      ctx.ellipse(x, y, radius * 1.3, radius * 0.7, random() * Math.PI, 0, Math.PI * 2);
       ctx.fill();
     }
 
@@ -838,6 +865,7 @@ export function gameScreen() {
     if (len > 1) { vx /= len; vy /= len; }
     let amount = Math.min(1, len);
     if (amount < DEADZONE || !model || swingBusy || inventory.isOpen() || buildMode) amount = 0;
+    let blockedByWall = false;
     if (amount > 0) {
       // « Haut » sur le joystick = tout droit devant la caméra, quelle que soit son orientation.
       const dx = -Math.sin(yaw) * vy + Math.cos(yaw) * vx;
@@ -847,12 +875,14 @@ export function gameScreen() {
       const previous = { x: player.position.x, z: player.position.z };
       const next = land.walkable({ x: previous.x + (dx / dl) * step, z: previous.z + (dz / dl) * step });
       keepOutsideWalls(next, previous);
+      blockedByWall = Math.hypot(next.x - previous.x, next.z - previous.z) < step * 0.15;
       next.y = THREE.MathUtils.lerp(player.position.y, next.y, 1 - Math.exp(-14 * delta)); // descente en douceur
       player.position.copy(next);
       const target = Math.atan2(dx, dz); // le modèle regarde vers +Z
       model.rotation.y = lerpAngle(model.rotation.y, target, 1 - Math.exp(-12 * delta));
     }
     walk += (amount - walk) * (1 - Math.exp(-(amount > walk ? 9 : 7) * delta)); // départ et arrêt en douceur
+    if (blockedByWall) walk = 0;
     if (Math.abs(walk) < 0.003) walk = 0;
     if (model) model.walkAmount = walk;
   }

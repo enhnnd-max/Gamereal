@@ -168,15 +168,30 @@ export function gameScreen() {
     position: 'absolute', left: '50%', top: 'calc(145px + env(safe-area-inset-top) / var(--s))',
     transform: 'translateX(-50%)', alignItems: 'center', gap: '12px', padding: '8px 28px 12px',
     borderRadius: '999px', background: C.CREAM_BTN, boxShadow: `0 5px 0 1px ${C.CREAM_LIP}`,
-    border: '4px solid rgba(255,255,255,.95)', pointerEvents: 'none', zIndex: 3,
+    border: '4px solid rgba(255,255,255,.95)', pointerEvents: 'none', zIndex: 3, whiteSpace: 'nowrap',
   });
   progressPill.append(icon('leaf', 36, C.GREEN_FILL));
   const progressLabel = label('', 30, C.TEXT, 'display');
   progressPill.append(progressLabel);
   root.appendChild(progressPill);
+  const MISSION_KINDS = [['tree', 'Arbres'], ['rock', 'Cailloux'], ['tall_grass', 'Herbes']];
+  let clearedBefore = null;
+  /** Mission 1 : dégager le terrain (arbres, cailloux, herbes), puis refaire le gazon. */
   function refreshProgress(animate = false) {
-    const percent = Math.floor(land.lawnRatio() * 100);
-    progressLabel.textContent = percent === 0 && land.lawn.size ? 'Gazon < 1 %' : `Gazon ${percent} %`;
+    const parts = MISSION_KINDS.map(([kind, name]) => {
+      const total = land._decorCounts[kind] || 0;
+      const left = land.decor.filter((d) => d.userData.kind === kind).length;
+      return { name, total, done: total - left };
+    });
+    const cleared = parts.every((p) => p.done >= p.total);
+    if (!cleared) {
+      progressLabel.textContent = 'Dégager : ' + parts.map((p) => `${p.name} ${p.done}/${p.total}`).join(' · ');
+    } else {
+      const percent = Math.floor(land.lawnRatio() * 100);
+      progressLabel.textContent = percent === 0 && land.lawn.size ? 'Terrain dégagé ! Gazon < 1 %' : `Terrain dégagé ! Gazon ${percent} %`;
+    }
+    if (clearedBefore === false && cleared) showToast('Terrain dégagé ! Retourne la terre à la pelle et sème du gazon');
+    clearedBefore = cleared;
     if (animate) progressPill.animate([
       { transform: 'translateX(-50%) scale(1)' },
       { transform: 'translateX(-50%) scale(1.12)', offset: 0.22 },
@@ -747,6 +762,7 @@ export function gameScreen() {
         saveData({ items, removedDecor: land.getRemovedDecor() });
         inventory.setItems(items);
         bounce(bagButton);
+        refreshProgress(true);
         effects.reward(at, amount, info(itemId).name);
         if (kind === 'tall_grass') effects.reward(at.clone().add(new THREE.Vector3(0, 0.35, 0)), 3, info('grass_seed').name);
         audio.playPickup();

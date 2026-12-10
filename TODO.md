@@ -5,3 +5,4 @@
 - [x] Revoir les cheveux du personnage.
 - [x] Arrêter la rotation automatique dans la création du personnage.
 - [x] Ajouter le zoom dans l’aperçu de création du personnage.
+- [x] Tableau de mission : dégager le terrain (arbres, cailloux, herbes) puis refaire le gazon.

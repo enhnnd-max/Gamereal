@@ -285,15 +285,108 @@ export function gameScreen() {
   }
 
   function wallLength(wall) { return Math.hypot(wall.userData.wall.b.x - wall.userData.wall.a.x, wall.userData.wall.b.z - wall.userData.wall.a.z); }
-  function updateWallMesh(wall) {
+
+  function clearWallDetails(wall) {
+    const group = wall.userData.detailGroup;
+    if (!group) return;
+    for (const part of group.children) part.geometry.dispose();
+    for (const material of group.userData.materials || []) material.dispose();
+    wall.remove(group);
+    delete wall.userData.detailGroup;
+    delete wall.userData.detailBase;
+  }
+
+  function disposeWall(wall) {
+    clearWallDetails(wall);
+    wall.geometry.dispose();
+    wall.material.dispose();
+  }
+
+  function createWallDetails(wall, length, height) {
+    clearWallDetails(wall);
+    const group = new THREE.Group();
+    const materials = [];
+    const material = (color, roughness = 0.84) => {
+      const mat = new THREE.MeshStandardMaterial({ color, roughness });
+      materials.push(mat);
+      return mat;
+    };
+    const wood = material(0xa9704d, 0.78);
+    const lightWood = material(0xd4a875, 0.76);
+    const sage = material(0xc7dcc5, 0.93);
+    const upperPanel = material(0xfff6e4, 0.96);
+    const inset = material(0xdce8e7, 0.9);
+    const highlight = material(0xfffbf0, 0.72);
+    const lower = -height / 2;
+    const bayCount = Math.max(1, Math.ceil(length / 1.65));
+    const bayWidth = length / bayCount;
+    const lowerHeight = Math.min(0.92, Math.max(0.34, height * 0.33));
+    const upperBottom = lower + lowerHeight + 0.13;
+    const upperTop = height / 2 - 0.18;
+    const upperHeight = Math.max(0.18, upperTop - upperBottom);
+
+    const part = (width, h, depth, x, y, z, mat) => {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(Math.max(0.025, width), Math.max(0.025, h), Math.max(0.025, depth)), mat);
+      mesh.position.set(x, y, z);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      group.add(mesh);
+      return mesh;
+    };
+
+    // Broad, rounded-looking cap and plinth give the wall a finished silhouette.
+    part(length + 0.14, 0.12, 0.28, 0, height / 2 - 0.015, 0, wood);
+    part(length + 0.08, 0.035, 0.30, 0, height / 2 - 0.10, 0, highlight);
+    part(length + 0.06, 0.15, 0.28, 0, lower + 0.105, 0, wood);
+    part(length + 0.10, 0.04, 0.30, 0, lower + 0.20, 0, lightWood);
+
+    for (const side of [-1, 1]) {
+      const face = side * 0.124;
+      const faceDepth = 0.035;
+      for (let index = 0; index < bayCount; index++) {
+        const x = -length / 2 + bayWidth * (index + 0.5);
+        const panelWidth = Math.max(0.12, bayWidth - 0.16);
+        const lowerPanelHeight = Math.max(0.16, lowerHeight - 0.18);
+        part(panelWidth, lowerPanelHeight, faceDepth, x, lower + lowerHeight / 2 + 0.015, face, sage);
+        part(panelWidth, upperHeight - 0.08, faceDepth, x, (upperBottom + upperTop) / 2, face, upperPanel);
+        // A slim inset line catches light like painted timber paneling.
+        part(Math.max(0.08, panelWidth - 0.12), Math.max(0.08, upperHeight - 0.20), 0.018, x, (upperBottom + upperTop) / 2, side * 0.145, inset);
+        part(panelWidth - 0.12, lowerPanelHeight - 0.10, 0.018, x, lower + lowerHeight / 2 + 0.015, side * 0.145, inset);
+      }
+
+      // Repeated stiles frame the inset panels and divide long walls into tidy bays.
+      for (let index = 0; index <= bayCount; index++) {
+        const x = -length / 2 + bayWidth * index;
+        part(0.075, height - 0.22, 0.075, x, 0, side * 0.145, wood);
+        part(0.025, height - 0.27, 0.018, x - 0.008, 0, side * 0.188, lightWood);
+      }
+      part(length, 0.075, 0.085, 0, upperBottom - 0.035, side * 0.145, wood);
+      part(length, 0.035, 0.09, 0, upperBottom + 0.02, side * 0.15, highlight);
+      part(length, 0.055, 0.065, 0, height / 2 - 0.20, side * 0.142, lightWood);
+    }
+
+    wall.add(group);
+    wall.userData.detailGroup = group;
+    wall.userData.detailBase = { length, height };
+    group.userData.materials = materials;
+  }
+
+  function updateWallMesh(wall, rebuildDetails = false) {
     const data = wall.userData.wall;
     const dx = data.b.x - data.a.x;
     const dz = data.b.z - data.a.z;
     const length = Math.max(0.5, Math.hypot(dx, dz));
+    const height = THREE.MathUtils.clamp(data.height, 1, 6);
+    data.height = height;
     wall.geometry.dispose();
-    wall.geometry = new THREE.BoxGeometry(length, data.height, 0.22);
-    wall.position.set((data.a.x + data.b.x) / 2, data.height / 2 + 0.08, (data.a.z + data.b.z) / 2);
+    wall.geometry = new THREE.BoxGeometry(length, height, 0.22);
+    wall.position.set((data.a.x + data.b.x) / 2, height / 2 + 0.08, (data.a.z + data.b.z) / 2);
     wall.rotation.y = -Math.atan2(dz, dx);
+    if (rebuildDetails || !wall.userData.detailGroup) createWallDetails(wall, length, height);
+    else {
+      const base = wall.userData.detailBase;
+      wall.userData.detailGroup.scale.set(length / base.length, height / base.height, 1);
+    }
   }
   function persistWalls() { saveData({ walls: buildWalls.map((wall) => wall.userData.wall) }); }
 
@@ -350,8 +443,7 @@ export function gameScreen() {
   function deleteSelectedWall() {
     if (!selectedWall) return;
     scene.remove(selectedWall);
-    selectedWall.geometry.dispose();
-    selectedWall.material.dispose();
+    disposeWall(selectedWall);
     buildWalls.splice(buildWalls.indexOf(selectedWall), 1);
     selectedWall = null;
     refreshSelection();
@@ -363,7 +455,7 @@ export function gameScreen() {
     const offsetZ = buildWalls.length ? (Math.random() - 0.5) * 3 : 0;
     const cx = Math.round((center.x + offsetX) * 2) / 2;
     const cz = Math.round((center.z + offsetZ) * 2) / 2;
-    const wall = new THREE.Mesh(new THREE.BoxGeometry(3, 2.8, 0.22), new THREE.MeshStandardMaterial({ color: 0xd5a77c, roughness: 0.82 }));
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(3, 2.8, 0.22), new THREE.MeshStandardMaterial({ color: 0xf3e6cc, roughness: 0.93 }));
     wall.userData.wall = { a: { x: cx - 1.5, z: cz }, b: { x: cx + 1.5, z: cz }, height: 2.8 };
     wall.castShadow = true; wall.receiveShadow = true;
     scene.add(wall); buildWalls.push(wall); updateWallMesh(wall);
@@ -391,7 +483,7 @@ export function gameScreen() {
 
   for (const wall of Array.isArray(data.walls) ? data.walls : []) {
     if (wall && wall.a && wall.b && Number.isFinite(wall.height)) {
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 0.22), new THREE.MeshStandardMaterial({ color: 0xd5a77c, roughness: 0.82 }));
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 0.22), new THREE.MeshStandardMaterial({ color: 0xf3e6cc, roughness: 0.93 }));
       mesh.userData.wall = { a: { x: wall.a.x, z: wall.a.z }, b: { x: wall.b.x, z: wall.b.z }, height: THREE.MathUtils.clamp(wall.height, 1, 6) };
       mesh.castShadow = true; mesh.receiveShadow = true; scene.add(mesh); buildWalls.push(mesh); updateWallMesh(mesh);
     }
@@ -491,7 +583,10 @@ export function gameScreen() {
     buildTouches.delete(event.pointerId);
     if (buildTouches.size < 2) pinchState = null;
     if (cameraDrag && cameraDrag.pointerId === event.pointerId) cameraDrag = null;
-    if (dragState && dragState.pointerId === event.pointerId) { dragState = null; persistWalls(); }
+    if (dragState && dragState.pointerId === event.pointerId) {
+      if (selectedWall) { updateWallMesh(selectedWall, true); refreshSelection(); }
+      dragState = null; persistWalls();
+    }
   };
   canvas.addEventListener('pointerup', finishBuildPointer);
   canvas.addEventListener('pointercancel', finishBuildPointer);
@@ -821,7 +916,7 @@ export function gameScreen() {
       buildGrid.geometry.dispose();
       buildGrid.material.dispose();
       clearGizmo();
-      for (const wall of buildWalls) { scene.remove(wall); wall.geometry.dispose(); wall.material.dispose(); }
+      for (const wall of buildWalls) { scene.remove(wall); disposeWall(wall); }
       effects.dispose();
       model?.dispose();
       land.dispose();

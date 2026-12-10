@@ -110,7 +110,10 @@ export function gameScreen() {
   root.appendChild(buildButton);
 
   // Dépôt du bois dans le pick-up (visible quand on est près de lui avec du bois).
-  let woodDelivered = Math.max(0, data.woodDelivered | 0);
+  let woodDelivered = Math.max(0, data.woodDelivered | 0); // total de bois chargé dans le pick-up
+  let woodSold = Math.min(woodDelivered, Math.max(0, data.woodSold | 0));
+  let coins = Math.max(0, data.coins | 0);
+  const WOOD_PRICE = 4;
   const dropButton = makeIconButton('Déposer le bois', 'wood', C.GREEN, C.GREEN_FILL, 520, 110, 40);
   Object.assign(dropButton.style, { position: 'absolute', left: '50%', transform: 'translateX(-50%)', bottom: 'calc(250px + env(safe-area-inset-bottom) / var(--s))', display: 'none', zIndex: '5' });
   root.appendChild(dropButton);
@@ -120,12 +123,42 @@ export function gameScreen() {
     items.wood = 0;
     woodDelivered += n;
     saveData({ items, woodDelivered });
+    refreshCoins();
     inventory.setItems(items);
     bounce(bagButton);
     audio.playPickup();
-    showToast(`${n} bûche${n > 1 ? 's' : ''} chargée${n > 1 ? 's' : ''} · total livré : ${woodDelivered}`);
+    showToast(`${n} bûche${n > 1 ? 's' : ''} chargée${n > 1 ? 's' : ''} · dans le pick-up : ${woodDelivered - woodSold}`);
     dropButton.style.display = 'none';
   });
+  // Marchand de bois (à l'entrée du village) : il achète le bois qui est dans le pick-up.
+  const sellButton = makeIconButton('Vendre le bois', 'wood', C.YELLOW, C.YELLOW_LIP, 480, 110, 40);
+  Object.assign(sellButton.style, { position: 'absolute', left: '50%', transform: 'translateX(-50%)', bottom: 'calc(250px + env(safe-area-inset-bottom) / var(--s))', display: 'none', zIndex: '5' });
+  root.appendChild(sellButton);
+  sellButton.addEventListener('click', () => {
+    const n = woodDelivered - woodSold;
+    if (n <= 0) return;
+    woodSold += n;
+    coins += n * WOOD_PRICE;
+    saveData({ woodSold, coins });
+    refreshCoins(true);
+    audio.playPickup();
+    showToast(`${n} bûche${n > 1 ? 's' : ''} vendue${n > 1 ? 's' : ''} : +${n * WOOD_PRICE} pièces`);
+    sellButton.style.display = 'none';
+  });
+  const coinPill = el('div', 'hbox', {
+    position: 'absolute', left: '50%', top: 'calc(220px + env(safe-area-inset-top) / var(--s))', transform: 'translateX(-50%)',
+    padding: '6px 24px 10px', borderRadius: '999px', background: C.CREAM_BTN, boxShadow: `0 5px 0 1px ${C.CREAM_LIP}`,
+    border: '4px solid rgba(255,255,255,.95)', pointerEvents: 'none', zIndex: 3, whiteSpace: 'nowrap',
+  });
+  const coinLabel = label('', 28, C.TEXT, 'display');
+  coinPill.appendChild(coinLabel);
+  root.appendChild(coinPill);
+  function refreshCoins(animate = false) {
+    coinLabel.textContent = `Pièces ${coins}`;
+    if (animate) coinPill.animate([{ transform: 'translateX(-50%) scale(1)' }, { transform: 'translateX(-50%) scale(1.15)', offset: 0.25 }, { transform: 'translateX(-50%) scale(1)' }], { duration: 460, easing: 'cubic-bezier(.34,1.56,.64,1)' });
+  }
+  refreshCoins();
+
   // Conduite du pick-up : joystick = accélérer / reculer / tourner (ou ZQSD, flèches).
   const CAR_MAX = 7; // m/s en marche avant
   const CAR_MAX_REV = 3;
@@ -171,7 +204,7 @@ export function gameScreen() {
     model.visible = true;
     refreshActionButton(false);
     buildButton.style.display = 'flex';
-    saveData({ car: { ...land.carState } });
+    saveData({ car: { ...land.carState }, woodDelivered, woodSold, coins });
   }
 
   function updateDriving(delta) {
@@ -205,11 +238,13 @@ export function gameScreen() {
       drop: idle && !driving && (items.wood | 0) > 0 && nearCar,
       drive: idle && !driving && !!model && nearCar,
       exit: !leaving && driving,
+      sell: idle && woodDelivered - woodSold > 0 && land.nearStall(player.position.x, player.position.z),
     };
-    for (const [button, key] of [[dropButton, 'drop'], [driveButton, 'drive'], [exitCarButton, 'exit']]) {
+    for (const [button, key] of [[dropButton, 'drop'], [driveButton, 'drive'], [exitCarButton, 'exit'], [sellButton, 'sell']]) {
       const want = states[key] ? 'flex' : 'none';
       if (button.style.display !== want) button.style.display = want;
     }
+    sellButton.style.bottom = `calc(${states.drop ? 380 : 250}px + env(safe-area-inset-bottom) / var(--s))`;
     // Le bouton « Déposer » passe au-dessus de « Conduire » quand les deux sont là.
     dropButton.style.bottom = `calc(${states.drive ? 250 : 120}px + env(safe-area-inset-bottom) / var(--s))`;
   }
@@ -551,7 +586,7 @@ export function gameScreen() {
       wall.userData.detailGroup.scale.set(length / base.length, height / base.height, 1);
     }
   }
-  function persistWalls() { saveData({ walls: buildWalls.map((wall) => wall.userData.wall), car: { ...land.carState } }); }
+  function persistWalls() { saveData({ walls: buildWalls.map((wall) => wall.userData.wall), car: { ...land.carState }, woodDelivered, woodSold, coins }); }
 
   function addGizmoHandle(action, color, position, radius = 0.48) {
     const material = new THREE.MeshBasicMaterial({ color, depthTest: false });
@@ -639,11 +674,11 @@ export function gameScreen() {
       touch.reset(); keys.clear(); camera = buildCamera;
       buildGrid.visible = true; buildFab.style.display = 'flex'; buildTip.style.display = 'block';
       touchLayer.style.display = 'none';
-      bagButton.style.display = 'none'; actionButton.style.display = 'none'; progressPill.style.display = 'none'; hint.style.display = 'none'; buildButton.style.display = 'none';
+      bagButton.style.display = 'none'; actionButton.style.display = 'none'; progressPill.style.display = 'none'; coinPill.style.display = 'none'; hint.style.display = 'none'; buildButton.style.display = 'none';
       updateBuildCamera(); refreshSelection();
     } else {
       camera = playCamera; buildGrid.visible = false; buildFab.style.display = 'none'; touchLayer.style.display = ''; touch.reset(); buildTouches.clear(); pinchState = null; buildTip.style.display = 'none'; buildPanel.style.display = 'none'; selectionPill.style.display = 'none';
-      bagButton.style.display = 'flex'; actionButton.style.display = equipped ? 'flex' : 'none'; progressPill.style.display = 'flex'; hint.style.display = ''; buildButton.style.display = 'flex';
+      bagButton.style.display = 'flex'; actionButton.style.display = equipped ? 'flex' : 'none'; progressPill.style.display = 'flex'; coinPill.style.display = 'flex'; hint.style.display = ''; buildButton.style.display = 'flex';
       dragState = null; cameraDrag = null; clearGizmo();
     }
   }
@@ -1094,7 +1129,7 @@ export function gameScreen() {
   function leave() {
     if (leaving) return;
     leaving = true;
-    saveData({ items, woodDelivered, equipped, dug: land.getDug(), lawn: land.getLawn(), removedDecor: land.getRemovedDecor(), walls: buildWalls.map((wall) => wall.userData.wall), car: { ...land.carState } });
+    saveData({ items, woodDelivered, equipped, dug: land.getDug(), lawn: land.getLawn(), removedDecor: land.getRemovedDecor(), walls: buildWalls.map((wall) => wall.userData.wall), car: { ...land.carState }, woodDelivered, woodSold, coins });
     audio.stopAmbience();
     goto('play_menu');
   }
@@ -1105,7 +1140,7 @@ export function gameScreen() {
       cancelAnimationFrame(raf);
       raf = 0;
       touch.reset();
-      saveData({ items, woodDelivered, equipped, dug: land.getDug(), lawn: land.getLawn(), removedDecor: land.getRemovedDecor(), walls: buildWalls.map((wall) => wall.userData.wall), car: { ...land.carState } });
+      saveData({ items, woodDelivered, equipped, dug: land.getDug(), lawn: land.getLawn(), removedDecor: land.getRemovedDecor(), walls: buildWalls.map((wall) => wall.userData.wall), car: { ...land.carState }, woodDelivered, woodSold, coins });
     } else if (alive && !raf) {
       last = performance.now();
       raf = requestAnimationFrame(render);

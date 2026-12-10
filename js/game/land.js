@@ -35,6 +35,7 @@ export const PLOT_X = 22.0; // demi-largeur du terrain
 export const PLOT_BACK = -46.0; // fond du terrain
 export const GATE_HALF = 2.6; // demi-largeur du portail
 export const VILLAGE = { x0: -78, x1: -40 }; // le petit village, le long de la route, à l'ouest
+export const STALL_POS = { x: -47.8, z: 6.6 }; // l'étal du marchand de bois, à l'entrée du village
 export const CAR_POS = { x: 8.5, z: -4.4 }; // pick-up garé sur le bas-côté, à droite du portail
 const BOUND_X = 60.0;
 const ROAD_EDGE = 5.4; // limite praticable de chaque côté de la route
@@ -199,6 +200,7 @@ export class Land extends THREE.Group {
     this._buildCar();
     this._buildForest();
     this._buildVillage();
+    this._buildStall();
     this._buildPlotTrees();
     this._buildRocks();
     this._loadRockAssets();
@@ -533,6 +535,39 @@ export class Land extends THREE.Group {
       const p = this._mesh(new THREE.BoxGeometry(0.14, 1.5, 0.14), post, this);
       p.position.set(VILLAGE.x1 + 2.5 + dx, 0.75, 6.2);
     }
+  }
+
+  /** Étal du marchand de bois : table, auvent rayé, bûches. */
+  _buildStall() {
+    const g = new THREE.Group();
+    g.position.set(STALL_POS.x, 0, STALL_POS.z);
+    const woodMat = this._mat('#B98B54');
+    const dark = this._mat('#8A5A2E');
+    const red = this._mat('#D9534F');
+    const cream = this._mat('#F6EEDC');
+    const box = (w, h, d, x, y, z, m, parent = g) => {
+      const mesh = this._mesh(new THREE.BoxGeometry(w, h, d), m, parent);
+      mesh.position.set(x, y, z);
+      return mesh;
+    };
+    box(2.6, 0.12, 1.1, 0, 0.95, 0, woodMat); // comptoir
+    box(2.5, 0.9, 0.9, 0, 0.45, 0.02, dark);
+    for (const x of [-1.2, 1.2]) box(0.12, 2.3, 0.12, x, 1.15, 0.45, dark); // poteaux
+    for (let i = 0; i < 6; i++) { // auvent à rayures
+      const stripe = box(0.43, 0.08, 1.5, -1.07 + i * 0.43, 2.35, 0.2, i % 2 ? cream : red);
+      stripe.rotation.x = 0.18;
+    }
+    for (let i = 0; i < 4; i++) { // bûches sur le comptoir
+      const log = this._mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.7, 8), woodMat, g);
+      log.rotation.z = Math.PI / 2;
+      log.position.set(-0.7 + (i % 2) * 0.2, 1.12 + Math.floor(i / 2) * 0.2, 0);
+    }
+    this.add(g);
+  }
+
+  /** Le joueur est-il assez près de l'étal du marchand ? */
+  nearStall(x, z) {
+    return Math.hypot(x - STALL_POS.x, z - STALL_POS.z) < 5.5;
   }
 
   /** Le joueur est-il assez près du pick-up pour y déposer du bois ? */

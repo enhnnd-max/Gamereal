@@ -10,3 +10,4 @@
 - [x] Pick-up garé près du portail : bouton pour déposer le bois (compteur livré sauvegardé).
 - [x] Début de village : cinq maisons le long de la route, à l’ouest (décor).
 - [x] Conduite du pick-up : bouton Conduire / Descendre, joystick pour accélérer et tourner, position sauvegardée.
+- [x] Marchand de bois à l’entrée du village : vend le bois du pick-up (4 pièces la bûche), compteur de pièces sauvegardé.

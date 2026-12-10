@@ -25,7 +25,7 @@ export function createTouchControls(surface, layer) {
   });
   layer.append(stick, knob);
 
-  const api = { moveVector: { x: 0, y: 0 } };
+  const api = { moveVector: { x: 0, y: 0 }, enabled: true };
   let moveId = null;
   let lookId = null;
   let origin = { x: 0, y: 0 };
@@ -49,6 +49,7 @@ export function createTouchControls(surface, layer) {
   }
 
   function onDown(e) {
+    if (!api.enabled) return;
     const p = toStage(e);
     if (p.x < p.w * 0.5) {
       if (moveId !== null) return;

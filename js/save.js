@@ -19,6 +19,19 @@ function cells(value) {
   return [...unique].map((cell) => cell.split(',').map(Number));
 }
 
+/** Murs [x1, z1, x2, z2, hauteur] : coins entiers sur le terrain, droits ou à 45°. */
+function walls(value) {
+  if (!Array.isArray(value)) return [];
+  return value.slice(0, 1000).map((w) => (Array.isArray(w) ? w.slice(0, 5).map(Number) : [])).filter((w) => {
+    if (w.length < 5 || !w.every(Number.isFinite) || !w.slice(0, 4).every(Number.isInteger)) return false;
+    const [x1, z1, x2, z2, h] = w;
+    const dx = Math.abs(x2 - x1);
+    const dz = Math.abs(z2 - z1);
+    return [x1, x2].every((x) => x >= -22 && x <= 22) && [z1, z2].every((z) => z >= -46 && z <= -6)
+      && (dx || dz) && (!dx || !dz || dx === dz) && h >= 1 && h <= 5;
+  });
+}
+
 /** Accepte les anciens emplacements et garantit une forme stable aux écrans du jeu. */
 function normalize(data) {
   const source = object(data);
@@ -44,6 +57,7 @@ function normalize(data) {
     dug: cells(source.dug),
     lawn: cells(source.lawn),
     removedDecor,
+    walls: walls(source.walls),
   };
 }
 

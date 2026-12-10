@@ -72,6 +72,9 @@ const ICONS = {
     `<line x1="10" y1="50" x2="88" y2="50" stroke="#fff" stroke-opacity=".55" stroke-width="5" stroke-linecap="round"/></g>`,
   plus: (color) => `<g stroke="${color}" stroke-width="14" stroke-linecap="round"><line x1="22" y1="50" x2="78" y2="50"/><line x1="50" y1="22" x2="50" y2="78"/></g>`,
   check: (color) => polyline([[-0.24, 0.02], [-0.06, 0.2], [0.26, -0.2]], color, 0.15),
+  house: (color) =>
+    `<path d="M14 48 L50 16 L86 48" fill="none" stroke="${color}" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>` +
+    `<path d="M24 50 L50 28 L76 50 V82 H24 Z" fill="${color}"/><rect x="42" y="60" width="16" height="22" rx="3" fill="#fff" fill-opacity=".7"/>`,
   // --- Objets et outils (port de icon_rect.gd) ---
   bag: (color) =>
     `<rect x="20" y="32" width="60" height="48" rx="10" fill="${color}"/>` +

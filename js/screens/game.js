@@ -2,7 +2,8 @@
 // Joystick à gauche pour marcher (dans la direction où regarde la caméra),
 // glisser à droite pour tourner la caméra dans tous les sens.
 // Clavier : ZQSD / flèches pour marcher, A et E pour tourner la caméra,
-// F ou Espace pour frapper avec l'outil en main, I ou Tab pour ouvrir le sac.
+// F ou Espace pour frapper avec l'outil en main, I ou Tab pour ouvrir le sac,
+// B pour le mode construction.
 import * as THREE from 'three';
 import { createScreen, goto } from '../scenes.js';
 import { C, el, label, icon, makeIconButton, makeRoundButton } from '../ui.js';
@@ -15,6 +16,8 @@ import { createEnvironment } from '../game/environment.js';
 import { createHitEffects } from '../game/hit_effects.js';
 import { createTouchControls } from '../game/touch_controls.js';
 import { createInventory } from '../game/inventory_panel.js';
+import { Walls } from '../game/walls.js';
+import { createBuildMode } from '../game/build_mode.js';
 import { buildTool } from '../game/tool_models.js';
 import { dropFor, info, isEquippable, normalizeItems, toolForTarget } from '../game/items.js';
 
@@ -104,6 +107,13 @@ export function gameScreen() {
   Object.assign(bagButton.style, { position: 'absolute', right: `calc(70px + ${safeRight})`, top: 'calc(52px + env(safe-area-inset-top) / var(--s))' });
   root.appendChild(bagButton);
 
+  // Bouton maison : ouvre le mode construction.
+  const buildButton = makeRoundButton('house', C.CREAM_BTN, C.CREAM_LIP, 88);
+  buildButton.setAttribute('aria-label', 'Construire');
+  Object.assign(buildButton.style, { position: 'absolute', right: `calc(188px + ${safeRight})`, top: 'calc(52px + env(safe-area-inset-top) / var(--s))' });
+  root.appendChild(buildButton);
+  buildButton.addEventListener('click', () => enterBuild());
+
   // Le bouton d'action de l'outil en main (visible seulement quand un outil est équipé).
   const actionButton = makeRoundButton('axe', C.YELLOW, C.YELLOW_LIP, 150);
   Object.assign(actionButton.style, { position: 'absolute', right: `calc(110px + ${safeRight})`, bottom: 'calc(120px + env(safe-area-inset-bottom) / var(--s))' });
@@ -156,6 +166,8 @@ export function gameScreen() {
   land.restoreDug(data.dug);
   land.restoreLawn(data.lawn);
   land.restoreRemoved(data.removedDecor);
+  const walls = new Walls(data.walls);
+  scene.add(walls);
   const effects = createHitEffects(scene, root);
 
   // Indicateur de remise en état, conservé visible sans masquer le monde.
@@ -206,6 +218,11 @@ export function gameScreen() {
     if (e.type === 'keydown') keys.add(e.code); else keys.delete(e.code);
     if (MOVE_KEYS.has(e.code) || e.code === 'Tab') e.preventDefault(); // pas de défilement ni de changement de focus
     if (e.type !== 'keydown' || e.repeat || leaving) return;
+    if (build.active) {
+      if (e.code === 'KeyB') exitBuild(); else build.key(e.code);
+      return;
+    }
+    if (e.code === 'KeyB' && !inventory.isOpen()) { enterBuild(); return; }
     if (e.code === 'KeyI' || e.code === 'Tab') { toggleInventory(); return; }
     if (inventory.isOpen()) return;
     if (e.code === 'KeyF' || e.code === 'Space') trySwing();
@@ -214,6 +231,46 @@ export function gameScreen() {
   window.addEventListener('keydown', onKey);
   window.addEventListener('keyup', onKey);
   window.addEventListener('blur', onBlur);
+  // --- Mode construction --------------------------------------------------------
+  const buildCamera = new THREE.PerspectiveCamera(CAM_FOV, 16 / 9, 0.5, 1500);
+  const build = createBuildMode({
+    root, canvas, scene, land, walls, camera: buildCamera, keys, toast: showToast,
+    onChange: () => { saveData({ walls: walls.serialize() }); audio.playHit('wood'); },
+    onExit: () => exitBuild(),
+  });
+  let fogDensity = 0;
+
+  /** Montre ou cache l'interface du jeu pendant qu'on construit. */
+  function showGameUi(visible) {
+    for (const node of [top, bagButton, buildButton, progressPill, touchLayer, hint]) node.style.visibility = visible ? '' : 'hidden';
+    if (visible) refreshActionButton(false); else actionButton.style.display = 'none';
+  }
+
+  function enterBuild() {
+    if (build.active || leaving || !model || swingBusy || inventory.isOpen()) return;
+    touch.reset();
+    touch.enabled = false;
+    keys.clear();
+    walk = 0;
+    model.walkAmount = 0;
+    showGameUi(false);
+    fogDensity = scene.fog.density;
+    scene.fog.density = fogDensity * 0.35;
+    buildCamera.aspect = camera.aspect;
+    buildCamera.updateProjectionMatrix();
+    build.enter(player.position, yaw);
+  }
+
+  function exitBuild() {
+    if (!build.active) return;
+    build.exit();
+    keys.clear();
+    touch.enabled = true;
+    scene.fog.density = fogDensity;
+    player.position.copy(land.walkable(player.position, (x, z) => walls.pushOut(x, z))); // pas coincé dans un mur
+    showGameUi(true);
+  }
+
   let walk = 0;
   let swingBusy = false;
   let swingTarget = null; // la cible du coup en cours
@@ -361,6 +418,8 @@ export function gameScreen() {
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
+    buildCamera.aspect = camera.aspect;
+    buildCamera.updateProjectionMatrix();
     return true;
   }
 
@@ -390,7 +449,8 @@ export function gameScreen() {
       const dz = -Math.cos(yaw) * vy - Math.sin(yaw) * vx;
       const dl = Math.hypot(dx, dz) || 1;
       const step = WALK_SPEED * amount * delta;
-      const next = land.walkable({ x: player.position.x + (dx / dl) * step, z: player.position.z + (dz / dl) * step });
+      const next = land.walkable({ x: player.position.x + (dx / dl) * step, z: player.position.z + (dz / dl) * step },
+        (x, z) => walls.pushOut(x, z));
       next.y = THREE.MathUtils.lerp(player.position.y, next.y, 1 - Math.exp(-14 * delta)); // descente en douceur
       player.position.copy(next);
       const target = Math.atan2(dx, dz); // le modèle regarde vers +Z
@@ -425,6 +485,7 @@ export function gameScreen() {
       const side = Math.abs(ox * dz - oz * dx) / len;
       if (side < o.r + 0.35) wanted = Math.min(wanted, Math.max(CAM_MIN_DISTANCE, (along - o.r) / Math.max(len, 0.3)));
     }
+    wanted = walls.cameraLimit(pivot.position, camDir, wanted, 0.8);
     camDist += (wanted - camDist) * (1 - Math.exp(-(wanted < camDist ? 14 : 3) * delta));
     camera.position.set(0, 0, camDist);
     pivot.updateMatrixWorld(true);
@@ -438,12 +499,18 @@ export function gameScreen() {
     const delta = Math.min(0.1, (now - last) / 1000);
     last = now;
     if (!resize()) return;
-    updatePlayer(delta);
-    updateCamera(delta);
+    if (build.active) {
+      build.update(delta);
+      env.update(buildCamera, build.target, forward.set(0, 0, 0));
+    } else {
+      updatePlayer(delta);
+      updateCamera(delta);
+    }
+    const view = build.active ? buildCamera : camera;
     model?.update(delta);
     land.update(delta);
-    effects.update(delta, camera);
-    renderer.render(scene, camera);
+    effects.update(delta, view);
+    renderer.render(scene, view);
   }
 
   // Prêt quand le personnage est créé et que les shaders sont compilés (l'écran « Lumies » attend ça).
@@ -487,6 +554,7 @@ export function gameScreen() {
       cancelAnimationFrame(raf);
       raf = 0;
       touch.reset();
+      keys.clear();
       saveData({ items, equipped, dug: land.getDug(), lawn: land.getLawn(), removedDecor: land.getRemovedDecor() });
     } else if (alive && !raf) {
       last = performance.now();
@@ -498,7 +566,10 @@ export function gameScreen() {
   return {
     root,
     ready,
-    onBack: () => (inventory.isOpen() ? inventory.close() : leave()),
+    onBack: () => {
+      if (build.active) { if (!build.back()) exitBuild(); } else if (inventory.isOpen()) inventory.close();
+      else leave();
+    },
     destroy() {
       alive = false;
       cancelAnimationFrame(raf);
@@ -507,6 +578,8 @@ export function gameScreen() {
       window.removeEventListener('blur', onBlur);
       document.removeEventListener('visibilitychange', onVisibility);
       touch.destroy();
+      build.dispose();
+      walls.dispose();
       audio.stopAmbience();
       effects.dispose();
       model?.dispose();

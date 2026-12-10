@@ -11,3 +11,4 @@
 - [x] Début de village : cinq maisons le long de la route, à l’ouest (décor).
 - [x] Conduite du pick-up : bouton Conduire / Descendre, joystick pour accélérer et tourner, position sauvegardée.
 - [x] Marchand de bois à l’entrée du village : vend le bois du pick-up (4 pièces la bûche), compteur de pièces sauvegardé.
+- [x] GAME_DESIGN.md : l’idée du jeu (inspiration Sims) écrite dans le dépôt.

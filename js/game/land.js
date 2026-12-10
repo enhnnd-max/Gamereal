@@ -34,6 +34,7 @@ export const FENCE_Z = -6.0; // clôture côté route
 export const PLOT_X = 22.0; // demi-largeur du terrain
 export const PLOT_BACK = -46.0; // fond du terrain
 export const GATE_HALF = 2.6; // demi-largeur du portail
+export const VILLAGE = { x0: -78, x1: -40 }; // le petit village, le long de la route, à l'ouest
 export const CAR_POS = { x: 8.5, z: -4.4 }; // pick-up garé sur le bas-côté, à droite du portail
 const BOUND_X = 60.0;
 const ROAD_EDGE = 5.4; // limite praticable de chaque côté de la route
@@ -197,6 +198,7 @@ export class Land extends THREE.Group {
     this._buildFence();
     this._buildCar();
     this._buildForest();
+    this._buildVillage();
     this._buildPlotTrees();
     this._buildRocks();
     this._loadRockAssets();
@@ -481,6 +483,43 @@ export class Land extends THREE.Group {
     for (const dx of [-1.1, 0, 1.1]) this.obstacles.push({ x: CAR_POS.x + dx, z: CAR_POS.z, r: 0.95 });
   }
 
+  /** Quelques maisons au bord de la route (décor seulement pour l'instant). */
+  _buildVillage() {
+    const walls = ['#F1E3C6', '#E9C9B0', '#CFE0D2', '#F0D7A8'].map((c) => this._mat(c));
+    const roofs = ['#B5543B', '#9B4A3A', '#6F7F9B'].map((c) => this._mat(c));
+    const doorMat = this._mat('#7A4E2D');
+    const glass = this._mat('#A9D4E6');
+    const spots = [[-44, 10, 0], [-52, 11.5, 1], [-60, 10, 2], [-68, 11.5, 3], [-75, 10, 0]];
+    spots.forEach(([x, z, i]) => {
+      const w = 4.4 + (i % 2) * 0.8;
+      const d = 3.8;
+      const h = 2.6;
+      const house = new THREE.Group();
+      house.position.set(x, 0, z);
+      house.rotation.y = (i % 2 ? -0.08 : 0.06);
+      const body = this._mesh(new THREE.BoxGeometry(w, h, d), walls[i % walls.length], house);
+      body.position.y = h / 2;
+      const roof = this._mesh(new THREE.ConeGeometry(Math.hypot(w, d) / 2 + 0.35, 1.7, 4), roofs[i % roofs.length], house);
+      roof.rotation.y = Math.PI / 4;
+      roof.scale.set(w / Math.hypot(w, d) * 1.45, 1, d / Math.hypot(w, d) * 1.45);
+      roof.position.y = h + 0.85;
+      const door = this._mesh(new THREE.BoxGeometry(0.8, 1.5, 0.1), doorMat, house);
+      door.position.set(0, 0.75, -d / 2 - 0.04); // la porte donne sur la route
+      for (const sx of [-1.3, 1.3]) {
+        const win = this._mesh(new THREE.BoxGeometry(0.7, 0.7, 0.1), glass, house);
+        win.position.set(sx, 1.5, -d / 2 - 0.04);
+      }
+      this.add(house);
+    });
+    const post = this._mat('#C8C0AE');
+    const sign = this._mesh(new THREE.BoxGeometry(2.0, 0.7, 0.1), this._mat('#D8D0BE'), this);
+    sign.position.set(VILLAGE.x1 + 2.5, 1.5, 6.2);
+    for (const dx of [-0.8, 0.8]) {
+      const p = this._mesh(new THREE.BoxGeometry(0.14, 1.5, 0.14), post, this);
+      p.position.set(VILLAGE.x1 + 2.5 + dx, 0.75, 6.2);
+    }
+  }
+
   /** Le joueur est-il assez près du pick-up pour y déposer du bois ? */
   nearCar(x, z) {
     return Math.hypot(x - CAR_POS.x, z - CAR_POS.z) < 4.2;
@@ -568,7 +607,11 @@ export class Land extends THREE.Group {
         const pz = z + rng.range(0, cell);
         const onRoad = Math.abs(pz) < 7.0;
         const inPlot = px > -24.5 && px < 24.5 && pz > -48.5 && pz < -4.0;
-        if (!onRoad && !inPlot) spots.push([px, pz, rng.range(1.0, 1.9)]);
+        const inVillage = px > VILLAGE.x0 - 4 && px < VILLAGE.x1 + 4 && pz > 5.0 && pz < 20.0;
+        if (!onRoad && !inPlot) {
+          const size = rng.range(1.0, 1.9); // tiré même dans le village : le décor du terrain reste identique aux sauvegardes
+          if (!inVillage) spots.push([px, pz, size]);
+        }
       }
     }
     const palette = ['#3F7A2E', '#4E8530', '#5B9132', '#6FA83B'].map((c) => new THREE.Color(c));

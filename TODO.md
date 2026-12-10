@@ -8,3 +8,4 @@
 - [x] Tableau de mission : dégager le terrain (arbres, cailloux, herbes) puis refaire le gazon.
 - [x] Sac à dos visible dans le dos du personnage (en jeu).
 - [x] Pick-up garé près du portail : bouton pour déposer le bois (compteur livré sauvegardé).
+- [x] Début de village : cinq maisons le long de la route, à l’ouest (décor).

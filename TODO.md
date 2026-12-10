@@ -13,3 +13,4 @@
 - [x] Marchand de bois à l’entrée du village : vend le bois du pick-up (4 pièces la bûche), compteur de pièces sauvegardé.
 - [x] GAME_DESIGN.md : l’idée du jeu (inspiration Sims) écrite dans le dépôt.
 - [x] Maison préfabriquée dans le mode construction.
+- [x] Toit et sol pour la maison préfabriquée (toit caché en mode construction).

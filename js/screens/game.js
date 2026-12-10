@@ -654,6 +654,7 @@ export function gameScreen() {
     selectedWall = null;
     refreshSelection();
     persistWalls();
+    rebuildRoofs();
   }
 
   function addWallAt(center) {
@@ -670,6 +671,47 @@ export function gameScreen() {
     buildTip.style.display = 'block';
   }
 
+  // Toit et sol des maisons : calculés à partir des murs qui portent le même identifiant « house ».
+  const roofMat = new THREE.MeshStandardMaterial({ color: 0xb5543b, roughness: 0.95 });
+  const floorMat = new THREE.MeshStandardMaterial({ color: 0xc9a66b, roughness: 0.95 });
+  const roofGroup = new THREE.Group();
+  const floorGroup = new THREE.Group();
+  scene.add(roofGroup, floorGroup);
+  function rebuildRoofs() {
+    for (const group of [roofGroup, floorGroup]) {
+      for (const child of [...group.children]) { group.remove(child); child.geometry.dispose(); }
+    }
+    const houses = new Map();
+    for (const wall of buildWalls) {
+      const w = wall.userData.wall;
+      if (!w.house) continue;
+      const h = houses.get(w.house) || { x0: Infinity, x1: -Infinity, z0: Infinity, z1: -Infinity, top: 0, count: 0 };
+      h.x0 = Math.min(h.x0, w.a.x, w.b.x); h.x1 = Math.max(h.x1, w.a.x, w.b.x);
+      h.z0 = Math.min(h.z0, w.a.z, w.b.z); h.z1 = Math.max(h.z1, w.a.z, w.b.z);
+      h.top = Math.max(h.top, w.height); h.count++;
+      houses.set(w.house, h);
+    }
+    for (const h of houses.values()) {
+      if (h.count < 3) continue; // il faut au moins trois murs pour faire une maison
+      const w = h.x1 - h.x0; const d = h.z1 - h.z0;
+      if (w < 1 || d < 1) continue;
+      const cx = (h.x0 + h.x1) / 2; const cz = (h.z0 + h.z1) / 2;
+      const floor = new THREE.Mesh(new THREE.BoxGeometry(w, 0.04, d), floorMat);
+      floor.position.set(cx, 0.02, cz);
+      floor.receiveShadow = true;
+      floorGroup.add(floor);
+      const geometry = new THREE.ConeGeometry(1, 1, 4);
+      geometry.rotateY(Math.PI / 4); // la base carrée suit les axes du monde
+      const roof = new THREE.Mesh(geometry, roofMat);
+      const roofH = Math.max(1.2, Math.min(w, d) * 0.4);
+      roof.scale.set((w + 0.9) / Math.SQRT2, roofH, (d + 0.9) / Math.SQRT2);
+      roof.position.set(cx, h.top + 0.08 + roofH / 2, cz);
+      roof.castShadow = true; roof.receiveShadow = true;
+      roofGroup.add(roof);
+    }
+    roofGroup.visible = !buildMode;
+  }
+
   /** Pose une maison préfabriquée : quatre murs (6 × 5 m) dont la façade, côté caméra, a une porte. */
   function addPrefabAt(center) {
     const cx = Math.round(center.x * 2) / 2;
@@ -683,15 +725,16 @@ export function gameScreen() {
       [[x0, z1], [cx - door, z1]], // façade, à gauche de la porte
       [[cx + door, z1], [x1, z1]], // façade, à droite de la porte
     ];
+    const house = `h${Date.now().toString(36)}`;
     let last = null;
     for (const [a, b] of segments) {
       const wall = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 0.22), new THREE.MeshStandardMaterial({ color: 0xf7efdd, roughness: 0.96 }));
-      wall.userData.wall = { a: { x: a[0], z: a[1] }, b: { x: b[0], z: b[1] }, height: 2.8 };
+      wall.userData.wall = { a: { x: a[0], z: a[1] }, b: { x: b[0], z: b[1] }, height: 2.8, house };
       wall.castShadow = true; wall.receiveShadow = true;
       scene.add(wall); buildWalls.push(wall); updateWallMesh(wall);
       last = wall;
     }
-    selectedWall = last; refreshSelection(); persistWalls();
+    selectedWall = last; refreshSelection(); persistWalls(); rebuildRoofs();
     buildPanel.style.display = 'none';
     buildTip.style.display = 'block';
   }
@@ -705,8 +748,10 @@ export function gameScreen() {
       buildGrid.visible = true; buildFab.style.display = 'flex'; buildTip.style.display = 'block';
       touchLayer.style.display = 'none';
       bagButton.style.display = 'none'; actionButton.style.display = 'none'; progressPill.style.display = 'none'; coinPill.style.display = 'none'; hint.style.display = 'none'; buildButton.style.display = 'none';
+      roofGroup.visible = false;
       updateBuildCamera(); refreshSelection();
     } else {
+      rebuildRoofs();
       camera = playCamera; buildGrid.visible = false; buildFab.style.display = 'none'; touchLayer.style.display = ''; touch.reset(); buildTouches.clear(); pinchState = null; buildTip.style.display = 'none'; buildPanel.style.display = 'none'; selectionPill.style.display = 'none';
       bagButton.style.display = 'flex'; actionButton.style.display = equipped ? 'flex' : 'none'; progressPill.style.display = 'flex'; coinPill.style.display = 'flex'; hint.style.display = ''; buildButton.style.display = 'flex';
       dragState = null; cameraDrag = null; clearGizmo();
@@ -716,10 +761,11 @@ export function gameScreen() {
   for (const wall of Array.isArray(data.walls) ? data.walls : []) {
     if (wall && wall.a && wall.b && Number.isFinite(wall.height)) {
       const mesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 0.22), new THREE.MeshStandardMaterial({ color: 0xf7efdd, roughness: 0.96 }));
-      mesh.userData.wall = { a: { x: wall.a.x, z: wall.a.z }, b: { x: wall.b.x, z: wall.b.z }, height: THREE.MathUtils.clamp(wall.height, 1, 6) };
+      mesh.userData.wall = { a: { x: wall.a.x, z: wall.a.z }, b: { x: wall.b.x, z: wall.b.z }, height: THREE.MathUtils.clamp(wall.height, 1, 6), ...(typeof wall.house === 'string' ? { house: wall.house } : {}) };
       mesh.castShadow = true; mesh.receiveShadow = true; scene.add(mesh); buildWalls.push(mesh); updateWallMesh(mesh);
     }
   }
+  rebuildRoofs();
   buildButton.addEventListener('click', () => setBuildMode(true));
   buildFab.addEventListener('click', () => {
     const open = buildPanel.style.display !== 'flex';
@@ -818,7 +864,7 @@ export function gameScreen() {
     if (cameraDrag && cameraDrag.pointerId === event.pointerId) cameraDrag = null;
     if (dragState && dragState.pointerId === event.pointerId) {
       if (selectedWall) { updateWallMesh(selectedWall, true); refreshSelection(); }
-      dragState = null; persistWalls();
+      dragState = null; persistWalls(); rebuildRoofs();
     }
   };
   canvas.addEventListener('pointerup', finishBuildPointer);
@@ -1195,6 +1241,8 @@ export function gameScreen() {
       buildGrid.geometry.dispose();
       buildGrid.material.dispose();
       clearGizmo();
+      for (const group of [roofGroup, floorGroup]) for (const child of group.children) child.geometry.dispose();
+      roofMat.dispose(); floorMat.dispose();
       for (const wall of buildWalls) { scene.remove(wall); disposeWall(wall); }
       effects.dispose();
       model?.dispose();

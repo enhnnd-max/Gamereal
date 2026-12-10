@@ -112,7 +112,7 @@ export function gameScreen() {
   // Dépôt du bois dans le pick-up (visible quand on est près de lui avec du bois).
   let woodDelivered = Math.max(0, data.woodDelivered | 0);
   const dropButton = makeIconButton('Déposer le bois', 'wood', C.GREEN, C.GREEN_FILL, 520, 110, 40);
-  Object.assign(dropButton.style, { position: 'absolute', left: '50%', transform: 'translateX(-50%)', bottom: 'calc(260px + env(safe-area-inset-bottom) / var(--s))', display: 'none', zIndex: '5' });
+  Object.assign(dropButton.style, { position: 'absolute', left: '50%', transform: 'translateX(-50%)', bottom: 'calc(250px + env(safe-area-inset-bottom) / var(--s))', display: 'none', zIndex: '5' });
   root.appendChild(dropButton);
   dropButton.addEventListener('click', () => {
     const n = items.wood | 0;
@@ -126,10 +126,92 @@ export function gameScreen() {
     showToast(`${n} bûche${n > 1 ? 's' : ''} chargée${n > 1 ? 's' : ''} · total livré : ${woodDelivered}`);
     dropButton.style.display = 'none';
   });
+  // Conduite du pick-up : joystick = accélérer / reculer / tourner (ou ZQSD, flèches).
+  const CAR_MAX = 7; // m/s en marche avant
+  const CAR_MAX_REV = 3;
+  const CAR_X_MIN = -70;
+  const CAR_X_MAX = 60;
+  const CAR_Z_LIMIT = 4.6; // reste sur la route et ses bas-côtés
+  let driving = false;
+  let carSpeed = 0;
+  let carHeading = 0;
+  const driveButton = makeIconButton('Conduire', 'play', C.YELLOW, C.YELLOW_LIP, 420, 110, 40);
+  const exitCarButton = makeIconButton('Descendre', 'chevron', C.CREAM_BTN, C.CREAM_LIP, 420, 110, 40);
+  for (const b of [driveButton, exitCarButton]) {
+    Object.assign(b.style, { position: 'absolute', left: '50%', transform: 'translateX(-50%)', bottom: 'calc(120px + env(safe-area-inset-bottom) / var(--s))', display: 'none', zIndex: '5' });
+    root.appendChild(b);
+  }
+  driveButton.addEventListener('click', () => enterCar());
+  exitCarButton.addEventListener('click', () => exitCar());
+
+  function enterCar() {
+    if (driving || !model || leaving || buildMode) return;
+    driving = true;
+    carSpeed = 0;
+    carHeading = land.carState.h;
+    touch.reset(); keys.clear();
+    model.visible = false;
+    player.position.set(land.carState.x, 0, land.carState.z);
+    actionButton.style.display = 'none';
+    buildButton.style.display = 'none';
+    audio.playEquip();
+  }
+
+  function exitCar() {
+    if (!driving) return;
+    driving = false;
+    carSpeed = 0;
+    touch.reset(); keys.clear();
+    const { x, z, h } = land.carState;
+    // On descend du côté droit si c'est praticable, sinon du côté gauche.
+    const side = (k) => land.walkable({ x: x - Math.cos(h) * 2.1 * k, z: z + Math.sin(h) * 2.1 * k });
+    let spot = side(1);
+    if (Math.hypot(spot.x - (x - Math.cos(h) * 2.1), spot.z - (z + Math.sin(h) * 2.1)) > 0.3) spot = side(-1);
+    player.position.copy(spot);
+    model.visible = true;
+    refreshActionButton(false);
+    buildButton.style.display = 'flex';
+    saveData({ car: { ...land.carState } });
+  }
+
+  function updateDriving(delta) {
+    if (!driving) return;
+    let vx = touch.moveVector.x;
+    let vy = touch.moveVector.y;
+    if (keys.has('KeyW') || keys.has('ArrowUp')) vy += 1;
+    if (keys.has('KeyS') || keys.has('ArrowDown')) vy -= 1;
+    if (keys.has('KeyD') || keys.has('ArrowRight')) vx += 1;
+    if (keys.has('KeyA') || keys.has('ArrowLeft')) vx -= 1;
+    if (inventory.isOpen()) { vx = 0; vy = 0; }
+    const throttle = Math.abs(vy) < DEADZONE ? 0 : THREE.MathUtils.clamp(vy, -1, 1);
+    const steer = Math.abs(vx) < DEADZONE ? 0 : THREE.MathUtils.clamp(vx, -1, 1);
+    const target = throttle * (throttle > 0 ? CAR_MAX : CAR_MAX_REV);
+    carSpeed = moveToward(carSpeed, target, (throttle === 0 ? 5 : 8) * delta);
+    carHeading -= steer * 1.8 * THREE.MathUtils.clamp(carSpeed / 4, -1, 1) * delta; // droite = sens horaire
+    let x = land.carState.x + Math.sin(carHeading) * carSpeed * delta;
+    let z = land.carState.z + Math.cos(carHeading) * carSpeed * delta;
+    const cx = THREE.MathUtils.clamp(x, CAR_X_MIN, CAR_X_MAX);
+    const cz = THREE.MathUtils.clamp(z, -CAR_Z_LIMIT, CAR_Z_LIMIT);
+    if (cx !== x || cz !== z) carSpeed *= 0.5; // bord de la route : on ralentit
+    x = cx; z = cz;
+    land.placeCar(x, z, carHeading);
+    player.position.set(x, 0, z);
+  }
+
   function refreshDropButton() {
-    const show = !buildMode && !leaving && !inventory.isOpen() && (items.wood | 0) > 0 && land.nearCar(player.position.x, player.position.z);
-    const want = show ? 'flex' : 'none';
-    if (dropButton.style.display !== want) dropButton.style.display = want;
+    const idle = !buildMode && !leaving && !inventory.isOpen();
+    const nearCar = land.nearCar(player.position.x, player.position.z);
+    const states = {
+      drop: idle && !driving && (items.wood | 0) > 0 && nearCar,
+      drive: idle && !driving && !!model && nearCar,
+      exit: !leaving && driving,
+    };
+    for (const [button, key] of [[dropButton, 'drop'], [driveButton, 'drive'], [exitCarButton, 'exit']]) {
+      const want = states[key] ? 'flex' : 'none';
+      if (button.style.display !== want) button.style.display = want;
+    }
+    // Le bouton « Déposer » passe au-dessus de « Conduire » quand les deux sont là.
+    dropButton.style.bottom = `calc(${states.drive ? 250 : 120}px + env(safe-area-inset-bottom) / var(--s))`;
   }
 
   // Le bouton d'action de l'outil en main (visible seulement quand un outil est équipé).
@@ -184,6 +266,7 @@ export function gameScreen() {
   land.restoreDug(data.dug);
   land.restoreLawn(data.lawn);
   land.restoreRemoved(data.removedDecor);
+  land.restoreCar(data.car);
   const effects = createHitEffects(scene, root);
 
   // Indicateur de remise en état, conservé visible sans masquer le monde.
@@ -468,7 +551,7 @@ export function gameScreen() {
       wall.userData.detailGroup.scale.set(length / base.length, height / base.height, 1);
     }
   }
-  function persistWalls() { saveData({ walls: buildWalls.map((wall) => wall.userData.wall) }); }
+  function persistWalls() { saveData({ walls: buildWalls.map((wall) => wall.userData.wall), car: { ...land.carState } }); }
 
   function addGizmoHandle(action, color, position, radius = 0.48) {
     const material = new THREE.MeshBasicMaterial({ color, depthTest: false });
@@ -730,7 +813,7 @@ export function gameScreen() {
 
   /** Le bouton d'action (ou F / Espace) : prépare le coup avec l'objet tenu. */
   function trySwing() {
-    if (!equipped || !model || swingBusy || leaving || inventory.isOpen()) return;
+    if (!equipped || !model || swingBusy || leaving || inventory.isOpen() || driving) return;
     if (equipped === 'grass_seed' && (items.grass_seed | 0) <= 0) {
       showToast('Tu n’as plus de graines');
       return;
@@ -888,6 +971,7 @@ export function gameScreen() {
   function updatePlayer(delta) {
     const look = touch.consumeLook();
     if (inventory.isOpen() || buildMode) { look.x = 0; look.y = 0; keys.clear(); }
+    if (driving) look.x = 0; // la caméra suit le cap de la voiture
     yaw -= look.x * LOOK_SENS;
     pitch = THREE.MathUtils.clamp(pitch + look.y * LOOK_SENS, PITCH_MIN, PITCH_MAX);
     if (keys.has('KeyQ')) yaw += KEY_LOOK_SPEED * delta;
@@ -903,7 +987,7 @@ export function gameScreen() {
     const len = Math.hypot(vx, vy);
     if (len > 1) { vx /= len; vy /= len; }
     let amount = Math.min(1, len);
-    if (amount < DEADZONE || !model || swingBusy || inventory.isOpen() || buildMode) amount = 0;
+    if (amount < DEADZONE || !model || swingBusy || inventory.isOpen() || buildMode || driving) amount = 0;
     let blockedByWall = false;
     if (amount > 0) {
       // « Haut » sur le joystick = tout droit devant la caméra, quelle que soit son orientation.
@@ -935,14 +1019,15 @@ export function gameScreen() {
       env.update(camera, buildCenter, new THREE.Vector3(0, 0, -1));
       return;
     }
+    if (driving) yaw = lerpAngle(yaw, carHeading + Math.PI, 1 - Math.exp(-3 * delta));
     const target = player.position.clone();
     target.y += CAM_HEIGHT;
     pivot.position.lerp(target, 1 - Math.exp(-9 * delta));
     pivot.rotation.set(-pitch, yaw, 0);
     // Un peu plus loin quand on regarde de haut, pour garder le terrain lisible.
-    let wanted = CAM_DISTANCE + 1.6 * Math.max(0, pitch - 0.5);
+    let wanted = CAM_DISTANCE + 1.6 * Math.max(0, pitch - 0.5) + (driving ? 2.2 : 0);
     camDir.set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
-    for (const o of land.obstacles) {
+    for (const o of driving ? [] : land.obstacles) {
       // Distance du centre de l'obstacle au segment [pivot → caméra] (sur le sol).
       const ox = o.x - pivot.position.x;
       const oz = o.z - pivot.position.z;
@@ -968,6 +1053,7 @@ export function gameScreen() {
     const delta = Math.min(0.1, (now - last) / 1000);
     last = now;
     if (!resize()) return;
+    updateDriving(delta);
     updatePlayer(delta);
     refreshDropButton();
     updateCamera(delta);
@@ -1008,7 +1094,7 @@ export function gameScreen() {
   function leave() {
     if (leaving) return;
     leaving = true;
-    saveData({ items, woodDelivered, equipped, dug: land.getDug(), lawn: land.getLawn(), removedDecor: land.getRemovedDecor(), walls: buildWalls.map((wall) => wall.userData.wall) });
+    saveData({ items, woodDelivered, equipped, dug: land.getDug(), lawn: land.getLawn(), removedDecor: land.getRemovedDecor(), walls: buildWalls.map((wall) => wall.userData.wall), car: { ...land.carState } });
     audio.stopAmbience();
     goto('play_menu');
   }
@@ -1019,7 +1105,7 @@ export function gameScreen() {
       cancelAnimationFrame(raf);
       raf = 0;
       touch.reset();
-      saveData({ items, woodDelivered, equipped, dug: land.getDug(), lawn: land.getLawn(), removedDecor: land.getRemovedDecor(), walls: buildWalls.map((wall) => wall.userData.wall) });
+      saveData({ items, woodDelivered, equipped, dug: land.getDug(), lawn: land.getLawn(), removedDecor: land.getRemovedDecor(), walls: buildWalls.map((wall) => wall.userData.wall), car: { ...land.carState } });
     } else if (alive && !raf) {
       last = performance.now();
       raf = requestAnimationFrame(render);
@@ -1030,7 +1116,7 @@ export function gameScreen() {
   return {
     root,
     ready,
-    onBack: () => (buildMode ? setBuildMode(false) : inventory.isOpen() ? inventory.close() : leave()),
+    onBack: () => (buildMode ? setBuildMode(false) : driving ? exitCar() : inventory.isOpen() ? inventory.close() : leave()),
     destroy() {
       alive = false;
       cancelAnimationFrame(raf);

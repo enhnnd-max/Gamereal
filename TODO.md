@@ -9,3 +9,4 @@
 - [x] Sac à dos visible dans le dos du personnage (en jeu).
 - [x] Pick-up garé près du portail : bouton pour déposer le bois (compteur livré sauvegardé).
 - [x] Début de village : cinq maisons le long de la route, à l’ouest (décor).
+- [x] Conduite du pick-up : bouton Conduire / Descendre, joystick pour accélérer et tourner, position sauvegardée.

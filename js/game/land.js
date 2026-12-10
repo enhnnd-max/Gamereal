@@ -480,7 +480,22 @@ export class Land extends THREE.Group {
     }
     this.add(car);
     this.car = car;
-    for (const dx of [-1.1, 0, 1.1]) this.obstacles.push({ x: CAR_POS.x + dx, z: CAR_POS.z, r: 0.95 });
+    this.carState = { x: CAR_POS.x, z: CAR_POS.z, h: -Math.PI / 2 }; // h : cap (l'avant regarde vers (sin h, cos h))
+    this._carObstacles = [-1.1, 0, 1.1].map((d) => ({ x: CAR_POS.x + d, z: CAR_POS.z, r: 0.95, d }));
+    this.obstacles.push(...this._carObstacles);
+  }
+
+  /** Pose le pick-up (position, cap) et déplace ses obstacles avec lui. */
+  placeCar(x, z, h) {
+    this.carState = { x, z, h };
+    this.car.position.set(x, 0, z);
+    this.car.rotation.y = h + Math.PI / 2; // la cabine (l'avant) est du côté -X du modèle
+    for (const o of this._carObstacles) { o.x = x + Math.sin(h) * o.d; o.z = z + Math.cos(h) * o.d; }
+  }
+
+  /** Remet le pick-up où il était à la dernière partie. */
+  restoreCar(c) {
+    if (c && Number.isFinite(c.x) && Number.isFinite(c.z) && Number.isFinite(c.h)) this.placeCar(c.x, c.z, c.h);
   }
 
   /** Quelques maisons au bord de la route (décor seulement pour l'instant). */
@@ -522,7 +537,7 @@ export class Land extends THREE.Group {
 
   /** Le joueur est-il assez près du pick-up pour y déposer du bois ? */
   nearCar(x, z) {
-    return Math.hypot(x - CAR_POS.x, z - CAR_POS.z) < 4.2;
+    return Math.hypot(x - this.carState.x, z - this.carState.z) < 4.2;
   }
 
   /** Clôture en GLB, portail ouvert, poteaux et panneau conservés. */

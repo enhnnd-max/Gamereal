@@ -72,24 +72,23 @@ body{font-family:"Nunito",system-ui,sans-serif;font-weight:600;font-size:40px;co
 .scroll *{touch-action:pan-y}
 .scroll>*{flex:none}
 
-/* Panneau compact du mode construction. */
-.build-panel{position:absolute;left:50%;bottom:calc(42px + env(safe-area-inset-bottom) / var(--s));transform:translateX(-50%);z-index:8;min-width:690px;max-width:calc(100% - 100px);padding:20px 28px 18px;flex-direction:column;gap:12px;border:4px solid rgba(255,255,255,.96);border-radius:32px;background:rgba(253,248,238,.96);box-shadow:0 8px 0 1px var(--cream-lip),0 14px 36px rgba(74,55,35,.16);color:var(--text);pointer-events:auto}
+/* Palette et commandes du mode construction. */
+.build-panel{position:absolute;z-index:8;min-width:530px;max-width:calc(100% - 100px);padding:24px 30px 28px;flex-direction:column;gap:18px;border:4px solid rgba(255,255,255,.96);border-radius:32px;background:rgba(253,248,238,.96);box-shadow:0 8px 0 1px var(--cream-lip),0 14px 36px rgba(74,55,35,.16);color:var(--text);pointer-events:auto}
 .build-heading{display:flex;align-items:center;justify-content:space-between;gap:24px}
 .build-close{width:48px;height:48px;border:0;border-radius:50%;background:var(--pink);color:var(--text);font:700 36px/1 Fredoka,sans-serif;cursor:pointer}
-.build-help{font-size:20px;color:var(--text-soft)}
-.build-height-row{display:flex;align-items:center;gap:16px;font-size:20px}
-.build-height-label{font-family:Fredoka,sans-serif;font-weight:700}
-.build-height-input{flex:1;accent-color:var(--green);height:28px;touch-action:auto}
-.build-height-value{min-width:58px;text-align:right;font-family:Fredoka,sans-serif;font-weight:700}
-.build-controls{display:flex;align-items:center;justify-content:space-between;gap:24px}
-.build-pan{display:grid;grid-template-columns:repeat(3,44px);grid-template-rows:repeat(2,40px);gap:5px}
-.build-pan button:nth-child(1){grid-column:2;grid-row:1}.build-pan button:nth-child(2){grid-column:1;grid-row:2}.build-pan button:nth-child(3){grid-column:2;grid-row:2}.build-pan button:nth-child(4){grid-column:3;grid-row:2}
-.build-zoom{display:flex;gap:10px}
-.build-control-button{width:44px;height:40px;border:2px solid #fff;border-radius:14px;background:var(--blue);box-shadow:0 3px 0 var(--blue-lip);color:var(--text);font:700 24px/1 Fredoka,sans-serif;cursor:pointer;touch-action:manipulation}
-.build-control-button:active{transform:translateY(2px);box-shadow:0 1px 0 var(--blue-lip)}
-@media(max-height:720px){.build-panel{bottom:14px;gap:7px;padding:12px 22px}.build-heading .label{font-size:30px!important}.build-help{font-size:17px}.build-height-row{font-size:17px}}
-.build-help{font-size:28px}
-.build-height-row{font-size:26px}
-.build-pan{grid-template-columns:repeat(3,62px);grid-template-rows:repeat(2,56px);gap:7px}
-.build-control-button{width:62px;height:56px;font-size:32px}
-.build-zoom .build-control-button{width:68px;height:58px}
+.build-help{font-size:28px;color:var(--text-soft)}
+/* Construction tactile : palette courte, manipulation directement sur le terrain 3D. */
+.build-panel{left:auto;right:calc(48px + env(safe-area-inset-right) / var(--s));bottom:calc(45px + env(safe-area-inset-bottom) / var(--s));transform:none;min-width:530px;max-width:calc(100% - 100px);padding:24px 30px 28px;gap:18px}
+.build-items{display:flex;flex-direction:column;gap:10px}
+.build-item{display:flex;align-items:center;gap:18px;width:100%;min-height:92px;padding:12px 20px;border:3px solid white;border-radius:24px;background:#fffdf8;box-shadow:0 5px 0 var(--cream-lip);color:var(--text);text-align:left;font:inherit;cursor:pointer;touch-action:manipulation}
+.build-item:active{transform:translateY(3px);box-shadow:0 2px 0 var(--cream-lip)}
+.build-item-icon{display:grid;place-items:center;width:60px;height:60px;border-radius:18px;background:#e8d7bd;color:#9f704b;font:700 36px/1 Fredoka,sans-serif}
+.build-item-copy{display:flex;flex-direction:column;gap:3px;flex:1}
+.build-item-copy strong{font:700 29px Fredoka,sans-serif}
+.build-item-copy small{font:600 19px Nunito,sans-serif;color:var(--text-soft)}
+.build-item-add{display:grid;place-items:center;width:48px;height:48px;border-radius:50%;background:var(--green);color:white;font:700 34px/1 Fredoka,sans-serif}
+.build-selection{align-items:center;gap:12px;padding:12px 24px;border:3px solid white;border-radius:999px;background:rgba(253,248,238,.96);box-shadow:0 4px 0 var(--cream-lip);font:700 23px Fredoka,sans-serif;color:var(--text);white-space:nowrap}
+.build-selection i{font-style:normal;color:var(--green)}
+.build-selection b{color:#a99b82;font-size:18px}
+@media(max-height:720px){.build-panel{padding:14px 22px;gap:10px}.build-item{min-height:72px}.build-item-icon{width:48px;height:48px}.build-item-copy strong{font-size:25px}.build-item-copy small{font-size:16px}.build-selection{font-size:18px;padding:8px 18px}}
+.build-delete{width:42px;height:42px;border:0;border-radius:50%;background:var(--pink);color:var(--text);font:700 30px/1 Fredoka,sans-serif;cursor:pointer;touch-action:manipulation}

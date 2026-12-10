@@ -211,10 +211,6 @@ export function gameScreen() {
   const buildRaycaster = new THREE.Raycaster();
   const buildGround = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   const buildPointer = new THREE.Vector2();
-  let wallStart = null;
-  let wallPreview = null;
-  let wallHeight = 2.8;
-  let buildPointerId = null;
 
   const buildGrid = new THREE.GridHelper(120, 120, 0x7ea896, 0xc7d8cb);
   buildGrid.position.y = 0.035;
@@ -223,48 +219,44 @@ export function gameScreen() {
   buildGrid.visible = false;
   scene.add(buildGrid);
 
-  const buildPanel = el('div', 'build-panel', { display: 'none' });
+  let selectedWall = null;
+  let gizmoMeshes = [];
+  let dragState = null;
+  let cameraDrag = null;
+  const buildTouches = new Map();
+  let pinchState = null;
+
+  const buildFab = makeRoundButton('plus', C.YELLOW, C.YELLOW_LIP, 104);
+  Object.assign(buildFab.style, { position: 'absolute', left: 'calc(62px + env(safe-area-inset-left) / var(--s))', bottom: 'calc(52px + env(safe-area-inset-bottom) / var(--s))', zIndex: '12', display: 'none' });
+  buildFab.setAttribute('aria-label', 'Ajouter un élément');
+  root.appendChild(buildFab);
+
+  const buildPanel = el('div', 'build-panel');
+  buildPanel.style.display = 'none';
   const buildHeading = el('div', 'build-heading');
   buildHeading.append(label('Construire', 36, C.TEXT, 'display'));
-  const closeBuild = el('button', 'build-close');
-  closeBuild.type = 'button';
-  closeBuild.setAttribute('aria-label', 'Quitter le mode construction');
-  closeBuild.textContent = '×';
-  buildHeading.appendChild(closeBuild);
+  const closeBuildPanel = el('button', 'build-close');
+  closeBuildPanel.type = 'button';
+  closeBuildPanel.setAttribute('aria-label', 'Fermer le menu construire');
+  closeBuildPanel.textContent = '×';
+  buildHeading.appendChild(closeBuildPanel);
   const buildHelp = el('div', 'build-help');
-  buildHelp.textContent = 'Fais glisser sur la grille pour tracer un mur';
-  const heightRow = el('label', 'build-height-row');
-  const heightText = el('span', 'build-height-label');
-  heightText.textContent = 'Hauteur';
-  const heightInput = el('input', 'build-height-input');
-  heightInput.type = 'range';
-  heightInput.min = '1';
-  heightInput.max = '6';
-  heightInput.step = '0.2';
-  heightInput.value = String(wallHeight);
-  heightInput.setAttribute('aria-label', 'Hauteur des murs');
-  const heightValue = el('span', 'build-height-value');
-  heightValue.textContent = `${wallHeight.toFixed(1)} m`;
-  heightRow.append(heightText, heightInput, heightValue);
-  const buildControls = el('div', 'build-controls');
-  const panControls = el('div', 'build-pan');
-  const panButtons = [['↑', 0, -1], ['←', -1, 0], ['↓', 0, 1], ['→', 1, 0]];
-  for (const [text, x, z] of panButtons) {
-    const button = el('button', 'build-control-button', {}, text);
-    button.setAttribute('aria-label', `Déplacer la vue ${text}`);
-    button.addEventListener('click', () => { buildCenter.x += x * buildZoom * 0.22; buildCenter.z += z * buildZoom * 0.22; updateBuildCamera(); });
-    panControls.appendChild(button);
-  }
-  const zoomControls = el('div', 'build-zoom');
-  for (const [text, factor] of [['−', 1.2], ['+', 0.83]]) {
-    const button = el('button', 'build-control-button', {}, text);
-    button.setAttribute('aria-label', text === '+' ? 'Zoom avant' : 'Zoom arrière');
-    button.addEventListener('click', () => { buildZoom = THREE.MathUtils.clamp(buildZoom * factor, 10, 70); updateBuildCamera(); });
-    zoomControls.appendChild(button);
-  }
-  buildControls.append(panControls, zoomControls);
-  buildPanel.append(buildHeading, buildHelp, heightRow, buildControls);
+  buildHelp.textContent = 'Choisis un élément à placer';
+  const buildItems = el('div', 'build-items');
+  const wallChoice = el('button', 'build-item');
+  wallChoice.type = 'button';
+  wallChoice.innerHTML = '<span class="build-item-icon">▰</span><span class="build-item-copy"><strong>Mur</strong><small>Place un mur, puis règle-le avec ses poignées</small></span><span class="build-item-add">+</span>';
+  buildItems.appendChild(wallChoice);
+  buildPanel.append(buildHeading, buildHelp, buildItems);
   root.appendChild(buildPanel);
+
+  const buildTip = label('＋ ajoute un mur · glisse sur le terrain pour te déplacer', 27, C.TEXT, 'body-bold');
+  Object.assign(buildTip.style, { position: 'absolute', left: '50%', bottom: 'calc(48px + env(safe-area-inset-bottom) / var(--s))', transform: 'translateX(-50%)', zIndex: '7', padding: '12px 26px', borderRadius: '999px', background: 'rgba(253,248,238,.92)', boxShadow: '0 4px 0 rgba(230,211,166,.9)', pointerEvents: 'none', whiteSpace: 'nowrap', display: 'none' });
+  root.appendChild(buildTip);
+
+  const selectionPill = el('div', 'build-selection');
+  Object.assign(selectionPill.style, { position: 'absolute', left: '50%', top: 'calc(120px + env(safe-area-inset-top) / var(--s))', transform: 'translateX(-50%)', display: 'none', zIndex: '7' });
+  root.appendChild(selectionPill);
 
   function updateBuildCamera() {
     const rect = canvas.getBoundingClientRect();
@@ -275,36 +267,109 @@ export function gameScreen() {
     buildCamera.bottom = -buildZoom / 2;
     buildCamera.near = 0.1;
     buildCamera.far = 1500;
-    buildCamera.position.set(buildCenter.x, buildZoom * 1.7, buildCenter.z);
+    // Légère inclinaison de 20° : on garde la lecture de dessus tout en voyant la hauteur des murs.
+    buildCamera.position.set(buildCenter.x, buildZoom * 1.4, buildCenter.z + buildZoom * 0.5);
     buildCamera.lookAt(buildCenter.x, 0, buildCenter.z);
     buildCamera.updateProjectionMatrix();
     buildCamera.updateMatrixWorld(true);
   }
 
-  function buildWorldPoint(event) {
+  function buildWorldPoint(event, snap = true) {
     const rect = canvas.getBoundingClientRect();
     buildPointer.set(((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1);
     buildRaycaster.setFromCamera(buildPointer, buildCamera);
     const point = new THREE.Vector3();
     if (!buildRaycaster.ray.intersectPlane(buildGround, point)) return null;
-    return new THREE.Vector3(Math.round(point.x), 0.08, Math.round(point.z));
+    if (snap) { point.x = Math.round(point.x * 2) / 2; point.z = Math.round(point.z * 2) / 2; }
+    return point;
   }
 
-  function addWall(a, b, height, saved = true) {
-    const dx = b.x - a.x;
-    const dz = b.z - a.z;
-    const length = Math.hypot(dx, dz);
-    if (length < 0.75) return null;
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(length, height, 0.22), new THREE.MeshStandardMaterial({ color: 0xd5a77c, roughness: 0.82 }));
-    mesh.position.set((a.x + b.x) / 2, height / 2 + 0.08, (a.z + b.z) / 2);
-    mesh.rotation.y = -Math.atan2(dz, dx);
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    mesh.userData.wall = { a: { x: a.x, z: a.z }, b: { x: b.x, z: b.z }, height };
-    scene.add(mesh);
-    buildWalls.push(mesh);
-    if (saved) saveData({ walls: buildWalls.map((wall) => wall.userData.wall) });
-    return mesh;
+  function wallLength(wall) { return Math.hypot(wall.userData.wall.b.x - wall.userData.wall.a.x, wall.userData.wall.b.z - wall.userData.wall.a.z); }
+  function updateWallMesh(wall) {
+    const data = wall.userData.wall;
+    const dx = data.b.x - data.a.x;
+    const dz = data.b.z - data.a.z;
+    const length = Math.max(0.5, Math.hypot(dx, dz));
+    wall.geometry.dispose();
+    wall.geometry = new THREE.BoxGeometry(length, data.height, 0.22);
+    wall.position.set((data.a.x + data.b.x) / 2, data.height / 2 + 0.08, (data.a.z + data.b.z) / 2);
+    wall.rotation.y = -Math.atan2(dz, dx);
+  }
+  function persistWalls() { saveData({ walls: buildWalls.map((wall) => wall.userData.wall) }); }
+
+  function addGizmoHandle(action, color, position, radius = 0.48) {
+    const material = new THREE.MeshBasicMaterial({ color, depthTest: false });
+    const handle = new THREE.Mesh(new THREE.SphereGeometry(radius, 20, 16), material);
+    handle.position.copy(position);
+    handle.renderOrder = 20;
+    handle.userData.action = action;
+    scene.add(handle);
+    gizmoMeshes.push(handle);
+    return handle;
+  }
+  function clearGizmo() {
+    for (const mesh of gizmoMeshes) {
+      scene.remove(mesh);
+      mesh.geometry.dispose();
+      mesh.material.dispose();
+    }
+    gizmoMeshes = [];
+  }
+  function refreshSelection() {
+    clearGizmo();
+    for (const wall of buildWalls) wall.material.emissive.set(wall === selectedWall ? 0x35210a : 0x000000);
+    if (!selectedWall || !buildMode) { selectionPill.style.display = 'none'; buildTip.textContent = '＋ ajoute un mur · glisse sur le terrain pour te déplacer'; return; }
+    const data = selectedWall.userData.wall;
+    const length = wallLength(selectedWall);
+    selectionPill.innerHTML = `<span>Mur</span><i>${length.toFixed(1)} m</i><b>×</b><i>${data.height.toFixed(1)} m</i>`;
+    const deleteButton = el('button', 'build-delete', {}, '×');
+    deleteButton.type = 'button';
+    deleteButton.setAttribute('aria-label', 'Supprimer ce mur');
+    deleteButton.addEventListener('click', deleteSelectedWall);
+    selectionPill.appendChild(deleteButton);
+    selectionPill.style.display = 'flex';
+    buildTip.textContent = 'Jaune : déplacer · orange : tourner · bleu : longueur · violet : hauteur';
+    const center = selectedWall.position;
+    const theta = selectedWall.rotation.y;
+    const axis = new THREE.Vector3(Math.cos(theta), 0, -Math.sin(theta));
+    const endA = center.clone().addScaledVector(axis, -length / 2); endA.y = 0.3;
+    const endB = center.clone().addScaledVector(axis, length / 2); endB.y = 0.3;
+    addGizmoHandle('length-a', 0x53a8e0, endA, 0.55);
+    addGizmoHandle('length-b', 0x53a8e0, endB, 0.55);
+    addGizmoHandle('move', 0xf4c84c, new THREE.Vector3(center.x, 0.48, center.z), 0.62);
+    const heightKnob = new THREE.Vector3(center.x, data.height + 0.35, center.z);
+    const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, Math.max(0.2, data.height - 0.25), 8), new THREE.MeshBasicMaterial({ color: 0xa879dc, depthTest: false }));
+    stem.position.set(center.x, data.height / 2 + 0.2, center.z); stem.renderOrder = 19; scene.add(stem); gizmoMeshes.push(stem);
+    addGizmoHandle('height', 0xa879dc, heightKnob, 0.55);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(1.8, 0.075, 10, 56), new THREE.MeshBasicMaterial({ color: 0xe68b54, depthTest: false }));
+    ring.rotation.x = Math.PI / 2; ring.position.set(center.x, 0.17, center.z); ring.renderOrder = 18; ring.userData.action = 'rotate'; scene.add(ring); gizmoMeshes.push(ring);
+    const rotateKnob = addGizmoHandle('rotate', 0xe68b54, new THREE.Vector3(center.x + 1.8, 0.22, center.z), 0.48);
+    rotateKnob.userData.action = 'rotate';
+  }
+
+  function deleteSelectedWall() {
+    if (!selectedWall) return;
+    scene.remove(selectedWall);
+    selectedWall.geometry.dispose();
+    selectedWall.material.dispose();
+    buildWalls.splice(buildWalls.indexOf(selectedWall), 1);
+    selectedWall = null;
+    refreshSelection();
+    persistWalls();
+  }
+
+  function addWallAt(center) {
+    const offsetX = buildWalls.length ? (Math.random() - 0.5) * 3 : 0;
+    const offsetZ = buildWalls.length ? (Math.random() - 0.5) * 3 : 0;
+    const cx = Math.round((center.x + offsetX) * 2) / 2;
+    const cz = Math.round((center.z + offsetZ) * 2) / 2;
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(3, 2.8, 0.22), new THREE.MeshStandardMaterial({ color: 0xd5a77c, roughness: 0.82 }));
+    wall.userData.wall = { a: { x: cx - 1.5, z: cz }, b: { x: cx + 1.5, z: cz }, height: 2.8 };
+    wall.castShadow = true; wall.receiveShadow = true;
+    scene.add(wall); buildWalls.push(wall); updateWallMesh(wall);
+    selectedWall = wall; refreshSelection(); persistWalls();
+    buildPanel.style.display = 'none';
+    buildTip.style.display = 'block';
   }
 
   function setBuildMode(enabled) {
@@ -312,81 +377,129 @@ export function gameScreen() {
     buildMode = enabled;
     if (enabled) {
       if (inventory.isOpen()) inventory.close();
-      touch.reset();
-      keys.clear();
-      camera = buildCamera;
-      buildGrid.visible = true;
-      buildPanel.style.display = 'flex';
-      bagButton.style.display = 'none';
-      actionButton.style.display = 'none';
-      progressPill.style.display = 'none';
-      hint.style.display = 'none';
-      buildButton.style.display = 'none';
-      updateBuildCamera();
+      touch.reset(); keys.clear(); camera = buildCamera;
+      buildGrid.visible = true; buildFab.style.display = 'flex'; buildTip.style.display = 'block';
+      touchLayer.style.display = 'none';
+      bagButton.style.display = 'none'; actionButton.style.display = 'none'; progressPill.style.display = 'none'; hint.style.display = 'none'; buildButton.style.display = 'none';
+      updateBuildCamera(); refreshSelection();
     } else {
-      camera = playCamera;
-      buildGrid.visible = false;
-      buildPanel.style.display = 'none';
-      bagButton.style.display = 'flex';
-      actionButton.style.display = equipped ? 'flex' : 'none';
-      progressPill.style.display = 'flex';
-      hint.style.display = '';
-      buildButton.style.display = 'flex';
-      wallStart = null;
-      buildPointerId = null;
-      if (wallPreview) { scene.remove(wallPreview); wallPreview.geometry.dispose(); wallPreview.material.dispose(); wallPreview = null; }
+      camera = playCamera; buildGrid.visible = false; buildFab.style.display = 'none'; touchLayer.style.display = ''; touch.reset(); buildTouches.clear(); pinchState = null; buildTip.style.display = 'none'; buildPanel.style.display = 'none'; selectionPill.style.display = 'none';
+      bagButton.style.display = 'flex'; actionButton.style.display = equipped ? 'flex' : 'none'; progressPill.style.display = 'flex'; hint.style.display = ''; buildButton.style.display = 'flex';
+      dragState = null; cameraDrag = null; clearGizmo();
     }
   }
 
   for (const wall of Array.isArray(data.walls) ? data.walls : []) {
-    if (wall && wall.a && wall.b && Number.isFinite(wall.height)) addWall({ x: wall.a.x, z: wall.a.z }, { x: wall.b.x, z: wall.b.z }, THREE.MathUtils.clamp(wall.height, 1, 6), false);
+    if (wall && wall.a && wall.b && Number.isFinite(wall.height)) {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 0.22), new THREE.MeshStandardMaterial({ color: 0xd5a77c, roughness: 0.82 }));
+      mesh.userData.wall = { a: { x: wall.a.x, z: wall.a.z }, b: { x: wall.b.x, z: wall.b.z }, height: THREE.MathUtils.clamp(wall.height, 1, 6) };
+      mesh.castShadow = true; mesh.receiveShadow = true; scene.add(mesh); buildWalls.push(mesh); updateWallMesh(mesh);
+    }
   }
   buildButton.addEventListener('click', () => setBuildMode(true));
-  closeBuild.addEventListener('click', () => setBuildMode(false));
-  heightInput.addEventListener('input', () => { wallHeight = Number(heightInput.value); heightValue.textContent = `${wallHeight.toFixed(1)} m`; });
+  buildFab.addEventListener('click', () => {
+    const open = buildPanel.style.display !== 'flex';
+    buildPanel.style.display = open ? 'flex' : 'none';
+    buildTip.style.display = open ? 'none' : 'block';
+  });
+  closeBuildPanel.addEventListener('click', () => { buildPanel.style.display = 'none'; buildTip.style.display = 'block'; });
+  wallChoice.addEventListener('click', () => addWallAt(buildCenter));
 
+  function selectedHandleAt(event) {
+    buildRaycaster.setFromCamera(buildPointer.set(((event.clientX - canvas.getBoundingClientRect().left) / canvas.getBoundingClientRect().width) * 2 - 1, -((event.clientY - canvas.getBoundingClientRect().top) / canvas.getBoundingClientRect().height) * 2 + 1), buildCamera);
+    const hits = buildRaycaster.intersectObjects(gizmoMeshes, false);
+    return hits.length ? hits[0].object : null;
+  }
   canvas.addEventListener('pointerdown', (event) => {
-    if (!buildMode || buildPointerId !== null) return;
-    const point = buildWorldPoint(event);
+    if (!buildMode || buildPanel.style.display === 'flex') return;
+    if (event.pointerType === 'touch') {
+      buildTouches.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      if (buildTouches.size >= 2) {
+        if (dragState) persistWalls();
+        dragState = null; cameraDrag = null;
+        const points = [...buildTouches.values()];
+        const dx = points[0].x - points[1].x; const dy = points[0].y - points[1].y;
+        pinchState = { distance: Math.max(1, Math.hypot(dx, dy)), zoom: buildZoom, midX: (points[0].x + points[1].x) / 2, midY: (points[0].y + points[1].y) / 2 };
+        try { canvas.setPointerCapture(event.pointerId); } catch (_) {}
+        event.preventDefault(); return;
+      }
+    }
+    const point = buildWorldPoint(event, false);
     if (!point) return;
-    buildPointerId = event.pointerId;
-    wallStart = point;
-    canvas.setPointerCapture(event.pointerId);
-    event.preventDefault();
+    const handle = selectedHandleAt(event);
+    if (handle && selectedWall) {
+      const data = selectedWall.userData.wall;
+      dragState = { pointerId: event.pointerId, action: handle.userData.action, point, x: event.clientX, y: event.clientY, original: JSON.parse(JSON.stringify(data)), angle: selectedWall.rotation.y };
+      canvas.setPointerCapture(event.pointerId); event.preventDefault(); return;
+    }
+    const rect = canvas.getBoundingClientRect();
+    const u = (event.clientX - rect.left) / rect.width * 2 - 1;
+    const v = -((event.clientY - rect.top) / rect.height * 2 - 1);
+    buildRaycaster.setFromCamera(buildPointer.set(u, v), buildCamera);
+    const hits = buildRaycaster.intersectObjects(buildWalls, false);
+    if (hits.length) {
+      selectedWall = hits[0].object; refreshSelection(); dragState = null;
+    } else {
+      selectedWall = null; refreshSelection();
+      cameraDrag = { pointerId: event.pointerId, x: event.clientX, y: event.clientY };
+    }
+    canvas.setPointerCapture(event.pointerId); event.preventDefault();
   });
   canvas.addEventListener('pointermove', (event) => {
-    if (!buildMode || buildPointerId !== event.pointerId || !wallStart) return;
-    const end = buildWorldPoint(event);
-    if (!end) return;
-    if (wallPreview) { scene.remove(wallPreview); wallPreview.geometry.dispose(); wallPreview.material.dispose(); }
-    const dx = end.x - wallStart.x;
-    const dz = end.z - wallStart.z;
-    const length = Math.max(0.2, Math.hypot(dx, dz));
-    wallPreview = new THREE.Mesh(new THREE.BoxGeometry(length, wallHeight, 0.22), new THREE.MeshStandardMaterial({ color: 0x66b99a, transparent: true, opacity: 0.62 }));
-    wallPreview.position.set((wallStart.x + end.x) / 2, wallHeight / 2 + 0.08, (wallStart.z + end.z) / 2);
-    wallPreview.rotation.y = -Math.atan2(dz, dx);
-    scene.add(wallPreview);
+    if (!buildMode) return;
+    const rect = canvas.getBoundingClientRect();
+    if (buildTouches.has(event.pointerId)) buildTouches.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (pinchState && buildTouches.size >= 2) {
+      const points = [...buildTouches.values()];
+      const dx = points[0].x - points[1].x; const dy = points[0].y - points[1].y;
+      const distance = Math.max(1, Math.hypot(dx, dy));
+      const midX = (points[0].x + points[1].x) / 2; const midY = (points[0].y + points[1].y) / 2;
+      buildZoom = THREE.MathUtils.clamp(pinchState.zoom * pinchState.distance / distance, 10, 70);
+      buildCenter.x += (midX - pinchState.midX) / rect.height * buildZoom;
+      buildCenter.z += (midY - pinchState.midY) / rect.height * buildZoom;
+      pinchState.distance = distance; pinchState.zoom = buildZoom; pinchState.midX = midX; pinchState.midY = midY;
+      updateBuildCamera(); return;
+    }
+    if (cameraDrag && cameraDrag.pointerId === event.pointerId) {
+      const dx = event.clientX - cameraDrag.x; const dy = event.clientY - cameraDrag.y;
+      buildCenter.x += dx / rect.height * buildZoom;
+      buildCenter.z += dy / rect.height * buildZoom;
+      cameraDrag.x = event.clientX; cameraDrag.y = event.clientY; updateBuildCamera(); return;
+    }
+    if (!dragState || dragState.pointerId !== event.pointerId || !selectedWall) return;
+    const state = dragState; const data = selectedWall.userData.wall;
+    const point = buildWorldPoint(event, false); if (!point) return;
+    const cx = (state.original.a.x + state.original.b.x) / 2; const cz = (state.original.a.z + state.original.b.z) / 2;
+    const theta = state.angle;
+    const ux = Math.cos(theta); const uz = -Math.sin(theta);
+    if (state.action === 'move') {
+      const dx = point.x - state.point.x; const dz = point.z - state.point.z;
+      data.a.x = state.original.a.x + dx; data.a.z = state.original.a.z + dz; data.b.x = state.original.b.x + dx; data.b.z = state.original.b.z + dz;
+    } else if (state.action === 'rotate') {
+      const angle = (event.clientX - state.x) / rect.width * Math.PI * 2;
+      const c = Math.cos(angle); const si = Math.sin(angle);
+      for (const [name, p] of [['a', state.original.a], ['b', state.original.b]]) { const x = p.x - cx; const z = p.z - cz; data[name].x = cx + x * c - z * si; data[name].z = cz + x * si + z * c; }
+    } else if (state.action === 'length-a' || state.action === 'length-b') {
+      const projection = Math.max(0.5, Math.abs((point.x - cx) * ux + (point.z - cz) * uz));
+      data.a.x = cx - ux * projection; data.a.z = cz - uz * projection; data.b.x = cx + ux * projection; data.b.z = cz + uz * projection;
+    } else if (state.action === 'height') {
+      data.height = THREE.MathUtils.clamp(state.original.height - (event.clientY - state.y) / rect.height * buildZoom, 1, 6);
+    }
+    updateWallMesh(selectedWall); refreshSelection();
   });
-  canvas.addEventListener('pointerup', (event) => {
-    if (!buildMode || buildPointerId !== event.pointerId) return;
-    const end = buildWorldPoint(event);
-    if (end && wallStart) addWall(wallStart, end, wallHeight);
-    buildPointerId = null;
-    wallStart = null;
-    if (wallPreview) { scene.remove(wallPreview); wallPreview.geometry.dispose(); wallPreview.material.dispose(); wallPreview = null; }
-  });
-  canvas.addEventListener('pointercancel', () => {
-    buildPointerId = null;
-    wallStart = null;
-    if (wallPreview) { scene.remove(wallPreview); wallPreview.geometry.dispose(); wallPreview.material.dispose(); wallPreview = null; }
-  });
+  const finishBuildPointer = (event) => {
+    buildTouches.delete(event.pointerId);
+    if (buildTouches.size < 2) pinchState = null;
+    if (cameraDrag && cameraDrag.pointerId === event.pointerId) cameraDrag = null;
+    if (dragState && dragState.pointerId === event.pointerId) { dragState = null; persistWalls(); }
+  };
+  canvas.addEventListener('pointerup', finishBuildPointer);
+  canvas.addEventListener('pointercancel', finishBuildPointer);
   canvas.addEventListener('wheel', (event) => {
     if (!buildMode) return;
-    buildZoom = THREE.MathUtils.clamp(buildZoom * (event.deltaY > 0 ? 1.12 : 0.89), 10, 70);
-    updateBuildCamera();
-    event.preventDefault();
+    buildZoom = THREE.MathUtils.clamp(buildZoom * (event.deltaY > 0 ? 1.12 : 0.89), 10, 70); updateBuildCamera(); event.preventDefault();
   }, { passive: false });
-  closeBuild.addEventListener('keydown', (event) => { if (event.key === 'Escape') setBuildMode(false); });
+  closeBuildPanel.addEventListener('keydown', (event) => { if (event.key === 'Escape') buildPanel.style.display = 'none'; });
 
   // --- Commandes : joystick à gauche, caméra à droite, clavier --------------------
   const touchLayer = el('div', '', { position: 'absolute', inset: '0', pointerEvents: 'none' });
@@ -397,7 +510,7 @@ export function gameScreen() {
     if (e.type === 'keydown') keys.add(e.code); else keys.delete(e.code);
     if (MOVE_KEYS.has(e.code) || e.code === 'Tab') e.preventDefault(); // pas de défilement ni de changement de focus
     if (e.type !== 'keydown' || e.repeat || leaving) return;
-    if (buildMode) { if (e.code === 'Escape') setBuildMode(false); return; }
+    if (buildMode) { if (e.code === 'Escape') { buildPanel.style.display = 'none'; selectedWall = null; refreshSelection(); } if (e.code === 'Delete' && selectedWall) deleteSelectedWall(); return; }
     if (e.code === 'KeyI' || e.code === 'Tab') { toggleInventory(); return; }
     if (inventory.isOpen()) return;
     if (e.code === 'KeyF' || e.code === 'Space') trySwing();
@@ -707,8 +820,8 @@ export function gameScreen() {
       audio.stopAmbience();
       buildGrid.geometry.dispose();
       buildGrid.material.dispose();
+      clearGizmo();
       for (const wall of buildWalls) { scene.remove(wall); wall.geometry.dispose(); wall.material.dispose(); }
-      if (wallPreview) { wallPreview.geometry.dispose(); wallPreview.material.dispose(); }
       effects.dispose();
       model?.dispose();
       land.dispose();

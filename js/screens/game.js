@@ -10,7 +10,7 @@ import { audio } from '../audio.js';
 import { save } from '../save.js';
 import { sanitize } from '../character/options.js';
 import { CharacterModel, loadCharacterAssets } from '../character/model.js';
-import { Land } from '../game/land.js';
+import { Land, PLAYER_RADIUS } from '../game/land.js';
 import { createEnvironment } from '../game/environment.js';
 import { createHitEffects } from '../game/hit_effects.js';
 import { createTouchControls } from '../game/touch_controls.js';
@@ -291,7 +291,12 @@ export function gameScreen() {
     if (!group) return;
     for (const face of group.children) face.geometry.dispose();
     for (const material of group.userData.materials || []) material.dispose();
+    if (wall.material.map === wall.userData.wallTexture) {
+      wall.material.map = null;
+      wall.material.needsUpdate = true;
+    }
     for (const texture of group.userData.textures || []) texture.dispose();
+    delete wall.userData.wallTexture;
     wall.remove(group);
     delete wall.userData.detailGroup;
     delete wall.userData.detailBase;
@@ -304,52 +309,40 @@ export function gameScreen() {
     wall.material.dispose();
   }
 
-  function createWallpaperTexture(length, height) {
+  function createConcreteTexture(length, height) {
     const canvasTexture = document.createElement('canvas');
     canvasTexture.width = 256;
     canvasTexture.height = 256;
     const ctx = canvasTexture.getContext('2d');
-    ctx.fillStyle = '#f7efdd';
+    ctx.fillStyle = '#b9bbb7';
     ctx.fillRect(0, 0, 256, 256);
 
-    // A tiny, deterministic grain keeps the painted surface from looking like a flat solid color.
-    for (let i = 0; i < 1800; i++) {
+    // Soft cloudy patches give the cement body; restrained grain keeps it concrete, not noisy.
+    for (let i = 0; i < 110; i++) {
+      const x = (i * 83 + 17) % 256;
+      const y = (i * 149 + 61) % 256;
+      const radius = 7 + (i % 18);
+      const light = i % 2 === 0;
+      ctx.fillStyle = light ? 'rgba(245,246,243,.045)' : 'rgba(87,91,91,.035)';
+      ctx.beginPath();
+      ctx.ellipse(x, y, radius * 1.2, radius * 0.75, (i % 9) * 0.18, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    for (let i = 0; i < 8200; i++) {
       const x = (i * 73 + 19) % 256;
       const y = (i * 151 + 47) % 256;
-      const alpha = (i % 4 === 0 ? 0.055 : 0.025);
-      ctx.fillStyle = i % 3 ? `rgba(129,106,73,${alpha})` : `rgba(255,255,255,${alpha})`;
+      const alpha = i % 5 === 0 ? 0.10 : 0.035;
+      ctx.fillStyle = i % 3 ? `rgba(78,82,82,${alpha})` : `rgba(255,255,255,${alpha})`;
       ctx.fillRect(x, y, 1, 1);
     }
-
-    // Repeating sage-and-blush sprigs stay legible on a wall viewed from the game camera.
-    for (let row = 0; row < 3; row++) {
-      for (let column = 0; column < 3; column++) {
-        const x = 42 + column * 86;
-        const y = 42 + row * 86;
-        ctx.strokeStyle = 'rgba(105,139,101,.38)';
-        ctx.lineWidth = 2.2;
-        ctx.beginPath();
-        ctx.moveTo(x, y + 24);
-        ctx.bezierCurveTo(x - 4, y + 10, x + 5, y - 7, x, y - 22);
-        ctx.stroke();
-        for (const [side, offset] of [[-1, 15], [1, 8], [-1, 1], [1, -7], [-1, -14]]) {
-          ctx.fillStyle = side < 0 ? 'rgba(119,155,109,.44)' : 'rgba(174,188,124,.45)';
-          ctx.beginPath();
-          ctx.ellipse(x + side * 9, y - offset, 7, 3.6, side * -0.45, 0, Math.PI * 2);
-          ctx.fill();
-        }
-        for (let petal = 0; petal < 5; petal++) {
-          const angle = petal * Math.PI * 2 / 5;
-          ctx.fillStyle = 'rgba(220,153,143,.48)';
-          ctx.beginPath();
-          ctx.arc(x + Math.cos(angle) * 5.2, y - 26 + Math.sin(angle) * 5.2, 3.2, 0, Math.PI * 2);
-          ctx.fill();
-        }
-        ctx.fillStyle = 'rgba(219,183,111,.58)';
-        ctx.beginPath();
-        ctx.arc(x, y - 26, 2.4, 0, Math.PI * 2);
-        ctx.fill();
-      }
+    for (let i = 0; i < 480; i++) {
+      const x = (i * 137 + 29) % 256;
+      const y = (i * 97 + 113) % 256;
+      const radius = 0.45 + (i % 4) * 0.28;
+      ctx.fillStyle = i % 2 ? 'rgba(79,83,82,.20)' : 'rgba(242,243,240,.30)';
+      ctx.beginPath();
+      ctx.arc(x, y, radius, 0, Math.PI * 2);
+      ctx.fill();
     }
 
     const texture = new THREE.CanvasTexture(canvasTexture);
@@ -364,7 +357,12 @@ export function gameScreen() {
   function createWallDetails(wall, length, height) {
     clearWallDetails(wall);
     const group = new THREE.Group();
-    const texture = createWallpaperTexture(length, height);
+    const texture = createConcreteTexture(length, height);
+    wall.material.color.set(0xffffff);
+    wall.material.map = texture;
+    wall.material.roughness = 0.96;
+    wall.material.needsUpdate = true;
+    wall.userData.wallTexture = texture;
     const faceMaterial = new THREE.MeshStandardMaterial({
       map: texture,
       color: 0xffffff,
@@ -785,6 +783,41 @@ export function gameScreen() {
     return true;
   }
 
+  /** Repousse le personnage hors des segments-murs, tout en lui permettant de glisser le long. */
+  function keepOutsideWalls(position, previous) {
+    const safeDistance = PLAYER_RADIUS + 0.11;
+    for (let pass = 0; pass < 3; pass++) {
+      let moved = false;
+      for (const wall of buildWalls) {
+        const { a, b } = wall.userData.wall;
+        const sx = b.x - a.x;
+        const sz = b.z - a.z;
+        const lengthSq = sx * sx + sz * sz;
+        if (lengthSq < 1e-8) continue;
+        const t = THREE.MathUtils.clamp(((position.x - a.x) * sx + (position.z - a.z) * sz) / lengthSq, 0, 1);
+        const closestX = a.x + sx * t;
+        const closestZ = a.z + sz * t;
+        let dx = position.x - closestX;
+        let dz = position.z - closestZ;
+        let distance = Math.hypot(dx, dz);
+        if (distance >= safeDistance) continue;
+        if (distance < 1e-5) {
+          const prevT = THREE.MathUtils.clamp(((previous.x - a.x) * sx + (previous.z - a.z) * sz) / lengthSq, 0, 1);
+          dx = previous.x - (a.x + sx * prevT);
+          dz = previous.z - (a.z + sz * prevT);
+          distance = Math.hypot(dx, dz);
+          if (distance < 1e-5) { dx = -sz; dz = sx; distance = Math.hypot(dx, dz); }
+        }
+        const scale = safeDistance / distance;
+        position.x = closestX + dx * scale;
+        position.z = closestZ + dz * scale;
+        moved = true;
+      }
+      if (!moved) break;
+    }
+    return position;
+  }
+
   /** Caméra (glisser à droite ou touches A / E) puis déplacement (joystick + ZQSD / flèches). */
   function updatePlayer(delta) {
     const look = touch.consumeLook();
@@ -811,7 +844,9 @@ export function gameScreen() {
       const dz = -Math.cos(yaw) * vy - Math.sin(yaw) * vx;
       const dl = Math.hypot(dx, dz) || 1;
       const step = WALK_SPEED * amount * delta;
-      const next = land.walkable({ x: player.position.x + (dx / dl) * step, z: player.position.z + (dz / dl) * step });
+      const previous = { x: player.position.x, z: player.position.z };
+      const next = land.walkable({ x: previous.x + (dx / dl) * step, z: previous.z + (dz / dl) * step });
+      keepOutsideWalls(next, previous);
       next.y = THREE.MathUtils.lerp(player.position.y, next.y, 1 - Math.exp(-14 * delta)); // descente en douceur
       player.position.copy(next);
       const target = Math.atan2(dx, dz); // le modèle regarde vers +Z

@@ -23,7 +23,7 @@ Tu plaques tout pour t'installer sur un terrain pas cher au bord d'une route, fa
 2. Annonce du terrain, puis « Commencer l'aventure ». On arrive à l'entrée du terrain avec hache, faux, pioche et pelle.
 3. Mission 1 : dégager le terrain (arbres, hautes herbes, gros cailloux), puis retourner la terre et semer le gazon. Le tableau de mission en haut de l'écran suit l'avancement.
 4. Bois récolté : on le charge dans le pick-up, on conduit jusqu'au village et on le vend au marchand pour gagner des pièces.
-5. Mode construction à la Sims : vue de dessus, caméra déplaçable, grille, murs réglables en longueur et en hauteur.
+5. Mode construction à la Sims : vue de dessus, caméra déplaçable, grille, murs réglables en longueur et en hauteur, et une maison préfabriquée (quatre murs avec porte) posable d’un geste.
 
 ## À faire plus tard (idées de l'auteur)
 

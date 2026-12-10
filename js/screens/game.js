@@ -403,6 +403,10 @@ export function gameScreen() {
   wallChoice.type = 'button';
   wallChoice.innerHTML = '<span class="build-item-icon">▰</span><span class="build-item-copy"><strong>Mur</strong><small>Place un mur, puis règle-le avec ses poignées</small></span><span class="build-item-add">+</span>';
   buildItems.appendChild(wallChoice);
+  const houseChoice = el('button', 'build-item');
+  houseChoice.type = 'button';
+  houseChoice.innerHTML = '<span class="build-item-icon">⌂</span><span class="build-item-copy"><strong>Maison préfabriquée</strong><small>Quatre murs avec une porte, 6 × 5 m, à retoucher ensuite</small></span><span class="build-item-add">+</span>';
+  buildItems.appendChild(houseChoice);
   buildPanel.append(buildHeading, buildHelp, buildItems);
   root.appendChild(buildPanel);
 
@@ -666,6 +670,32 @@ export function gameScreen() {
     buildTip.style.display = 'block';
   }
 
+  /** Pose une maison préfabriquée : quatre murs (6 × 5 m) dont la façade, côté caméra, a une porte. */
+  function addPrefabAt(center) {
+    const cx = Math.round(center.x * 2) / 2;
+    const cz = Math.round(center.z * 2) / 2;
+    const x0 = cx - 3; const x1 = cx + 3; const z0 = cz - 2.5; const z1 = cz + 2.5;
+    const door = 0.8; // demi-largeur de la porte
+    const segments = [
+      [[x0, z0], [x1, z0]], // fond
+      [[x0, z0], [x0, z1]], // côté gauche
+      [[x1, z0], [x1, z1]], // côté droit
+      [[x0, z1], [cx - door, z1]], // façade, à gauche de la porte
+      [[cx + door, z1], [x1, z1]], // façade, à droite de la porte
+    ];
+    let last = null;
+    for (const [a, b] of segments) {
+      const wall = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 0.22), new THREE.MeshStandardMaterial({ color: 0xf7efdd, roughness: 0.96 }));
+      wall.userData.wall = { a: { x: a[0], z: a[1] }, b: { x: b[0], z: b[1] }, height: 2.8 };
+      wall.castShadow = true; wall.receiveShadow = true;
+      scene.add(wall); buildWalls.push(wall); updateWallMesh(wall);
+      last = wall;
+    }
+    selectedWall = last; refreshSelection(); persistWalls();
+    buildPanel.style.display = 'none';
+    buildTip.style.display = 'block';
+  }
+
   function setBuildMode(enabled) {
     if (buildMode === enabled || leaving) return;
     buildMode = enabled;
@@ -698,6 +728,7 @@ export function gameScreen() {
   });
   closeBuildPanel.addEventListener('click', () => { buildPanel.style.display = 'none'; buildTip.style.display = 'block'; });
   wallChoice.addEventListener('click', () => addWallAt(buildCenter));
+  houseChoice.addEventListener('click', () => addPrefabAt(buildCenter));
 
   function selectedHandleAt(event) {
     buildRaycaster.setFromCamera(buildPointer.set(((event.clientX - canvas.getBoundingClientRect().left) / canvas.getBoundingClientRect().width) * 2 - 1, -((event.clientY - canvas.getBoundingClientRect().top) / canvas.getBoundingClientRect().height) * 2 + 1), buildCamera);

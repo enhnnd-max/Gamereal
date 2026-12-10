@@ -34,6 +34,7 @@ export const FENCE_Z = -6.0; // clôture côté route
 export const PLOT_X = 22.0; // demi-largeur du terrain
 export const PLOT_BACK = -46.0; // fond du terrain
 export const GATE_HALF = 2.6; // demi-largeur du portail
+export const CAR_POS = { x: 8.5, z: -4.4 }; // pick-up garé sur le bas-côté, à droite du portail
 const BOUND_X = 60.0;
 const ROAD_EDGE = 5.4; // limite praticable de chaque côté de la route
 export const SPAWN = new THREE.Vector3(0, 0, -8); // juste derrière le portail
@@ -194,6 +195,7 @@ export class Land extends THREE.Group {
     this._bark = this._mat('#96602F');
     this._buildGround();
     this._buildFence();
+    this._buildCar();
     this._buildForest();
     this._buildPlotTrees();
     this._buildRocks();
@@ -448,6 +450,40 @@ export class Land extends THREE.Group {
     ground.receiveShadow = true;
     this.add(ground);
     this.ground = ground;
+  }
+
+  /** Pick-up garé sur le bas-côté, devant le terrain : on y dépose le bois. */
+  _buildCar() {
+    const car = new THREE.Group();
+    car.position.set(CAR_POS.x, 0, CAR_POS.z);
+    const body = this._mat('#D96B4A');
+    const dark = this._mat('#3A3A40');
+    const glass = this._mat('#A9D4E6');
+    const wood = this._mat('#B98B54');
+    const part = (w, h, d, x, y, z, m) => {
+      const mesh = this._mesh(new THREE.BoxGeometry(w, h, d), m, car);
+      mesh.position.set(x, y, z);
+      return mesh;
+    };
+    part(3.6, 0.55, 1.6, 0, 0.62, 0, body); // châssis
+    part(1.4, 0.5, 1.5, -0.75, 1.15, 0, body); // cabine
+    part(0.05, 0.34, 1.3, -1.46, 1.17, 0, glass); // pare-brise
+    part(1.5, 0.08, 1.4, 0.95, 0.94, 0, wood); // plateau
+    for (const sz of [-0.7, 0.7]) part(1.5, 0.28, 0.08, 0.95, 1.1, sz, body); // ridelles
+    part(0.08, 0.28, 1.4, 1.7, 1.1, 0, body);
+    for (const x of [-1.1, 1.1]) for (const z of [-0.82, 0.82]) {
+      const wheel = this._mesh(new THREE.CylinderGeometry(0.34, 0.34, 0.24, 14), dark, car);
+      wheel.rotation.x = Math.PI / 2;
+      wheel.position.set(x, 0.34, z);
+    }
+    this.add(car);
+    this.car = car;
+    for (const dx of [-1.1, 0, 1.1]) this.obstacles.push({ x: CAR_POS.x + dx, z: CAR_POS.z, r: 0.95 });
+  }
+
+  /** Le joueur est-il assez près du pick-up pour y déposer du bois ? */
+  nearCar(x, z) {
+    return Math.hypot(x - CAR_POS.x, z - CAR_POS.z) < 4.2;
   }
 
   /** Clôture en GLB, portail ouvert, poteaux et panneau conservés. */

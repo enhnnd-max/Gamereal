@@ -109,6 +109,29 @@ export function gameScreen() {
   buildButton.title = 'Mode construction';
   root.appendChild(buildButton);
 
+  // Dépôt du bois dans le pick-up (visible quand on est près de lui avec du bois).
+  let woodDelivered = Math.max(0, data.woodDelivered | 0);
+  const dropButton = makeIconButton('Déposer le bois', 'wood', C.GREEN, C.GREEN_FILL, 520, 110, 40);
+  Object.assign(dropButton.style, { position: 'absolute', left: '50%', transform: 'translateX(-50%)', bottom: 'calc(260px + env(safe-area-inset-bottom) / var(--s))', display: 'none', zIndex: '5' });
+  root.appendChild(dropButton);
+  dropButton.addEventListener('click', () => {
+    const n = items.wood | 0;
+    if (n <= 0) return;
+    items.wood = 0;
+    woodDelivered += n;
+    saveData({ items, woodDelivered });
+    inventory.setItems(items);
+    bounce(bagButton);
+    audio.playPickup();
+    showToast(`${n} bûche${n > 1 ? 's' : ''} chargée${n > 1 ? 's' : ''} · total livré : ${woodDelivered}`);
+    dropButton.style.display = 'none';
+  });
+  function refreshDropButton() {
+    const show = !buildMode && !leaving && !inventory.isOpen() && (items.wood | 0) > 0 && land.nearCar(player.position.x, player.position.z);
+    const want = show ? 'flex' : 'none';
+    if (dropButton.style.display !== want) dropButton.style.display = want;
+  }
+
   // Le bouton d'action de l'outil en main (visible seulement quand un outil est équipé).
   const actionButton = makeRoundButton('axe', C.YELLOW, C.YELLOW_LIP, 150);
   Object.assign(actionButton.style, { position: 'absolute', right: `calc(110px + ${safeRight})`, bottom: 'calc(120px + env(safe-area-inset-bottom) / var(--s))' });
@@ -946,6 +969,7 @@ export function gameScreen() {
     last = now;
     if (!resize()) return;
     updatePlayer(delta);
+    refreshDropButton();
     updateCamera(delta);
     model?.update(delta);
     land.update(delta);
@@ -984,7 +1008,7 @@ export function gameScreen() {
   function leave() {
     if (leaving) return;
     leaving = true;
-    saveData({ items, equipped, dug: land.getDug(), lawn: land.getLawn(), removedDecor: land.getRemovedDecor(), walls: buildWalls.map((wall) => wall.userData.wall) });
+    saveData({ items, woodDelivered, equipped, dug: land.getDug(), lawn: land.getLawn(), removedDecor: land.getRemovedDecor(), walls: buildWalls.map((wall) => wall.userData.wall) });
     audio.stopAmbience();
     goto('play_menu');
   }
@@ -995,7 +1019,7 @@ export function gameScreen() {
       cancelAnimationFrame(raf);
       raf = 0;
       touch.reset();
-      saveData({ items, equipped, dug: land.getDug(), lawn: land.getLawn(), removedDecor: land.getRemovedDecor(), walls: buildWalls.map((wall) => wall.userData.wall) });
+      saveData({ items, woodDelivered, equipped, dug: land.getDug(), lawn: land.getLawn(), removedDecor: land.getRemovedDecor(), walls: buildWalls.map((wall) => wall.userData.wall) });
     } else if (alive && !raf) {
       last = performance.now();
       raf = requestAnimationFrame(render);

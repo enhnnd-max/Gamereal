@@ -963,6 +963,7 @@ export function gameScreen() {
       model.toolBuilder = buildTool;
       model.onSwingHit = onSwingHit;
       model.onSwingFinished = () => { swingBusy = false; swingTarget = null; };
+      model.setBackpack(true);
       player.add(model);
       model.setTool(equipped, false); // l'outil équipé à la dernière partie est déjà en main
     })

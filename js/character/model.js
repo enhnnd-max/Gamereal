@@ -769,8 +769,27 @@ export class CharacterModel extends THREE.Group {
     }
   }
 
+  /** Sac à dos dans le dos (visible en jeu seulement). Idempotent. */
+  setBackpack(on = true) {
+    if (!on) { if (this._pack) { this.remove(this._pack); this._pack = null; } return; }
+    if (this._pack) return;
+    const cloth = material('#C98B4B');
+    const dark = material('#8A5A2E');
+    this._packMats = [cloth, dark];
+    const g = new THREE.Group();
+    g.position.set(0, 0.76, -0.125);
+    add(g, box(0.2, 0.25, 0.1), cloth);
+    add(g, box(0.21, 0.07, 0.11), dark, [0, 0.12, 0]);
+    add(g, box(0.12, 0.09, 0.04), dark, [0, -0.04, -0.06]);
+    for (const x of [-0.065, 0.065]) add(g, box(0.03, 0.26, 0.012), dark, [x, 0.0, 0.054]);
+    g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+    this.add(g);
+    this._pack = g;
+  }
+
   /** Libère les matériaux propres à ce personnage (les formes sont partagées). */
   dispose() {
     Object.values(this.mats).forEach((m) => m.dispose());
+    (this._packMats || []).forEach((m) => m.dispose());
   }
 }

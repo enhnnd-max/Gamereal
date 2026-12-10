@@ -104,6 +104,11 @@ export function gameScreen() {
   Object.assign(bagButton.style, { position: 'absolute', right: `calc(70px + ${safeRight})`, top: 'calc(52px + env(safe-area-inset-top) / var(--s))' });
   root.appendChild(bagButton);
 
+  const buildButton = makeRoundButton('house', C.GREEN, C.GREEN_FILL, 88);
+  Object.assign(buildButton.style, { position: 'absolute', right: `calc(190px + ${safeRight})`, top: 'calc(52px + env(safe-area-inset-top) / var(--s))' });
+  buildButton.title = 'Mode construction';
+  root.appendChild(buildButton);
+
   // Le bouton d'action de l'outil en main (visible seulement quand un outil est équipé).
   const actionButton = makeRoundButton('axe', C.YELLOW, C.YELLOW_LIP, 150);
   Object.assign(actionButton.style, { position: 'absolute', right: `calc(110px + ${safeRight})`, bottom: 'calc(120px + env(safe-area-inset-bottom) / var(--s))' });
@@ -185,7 +190,10 @@ export function gameScreen() {
   scene.add(player);
   let model = null;
 
-  const camera = new THREE.PerspectiveCamera(CAM_FOV, 16 / 9, 0.1, 1500);
+  let camera = new THREE.PerspectiveCamera(CAM_FOV, 16 / 9, 0.1, 1500);
+  const playCamera = camera;
+  const buildCamera = new THREE.OrthographicCamera(-12, 12, 6.75, -6.75, 0.1, 1500);
+  buildCamera.up.set(0, 0, -1);
   const pivot = new THREE.Object3D();
   pivot.rotation.order = 'YXZ';
   pivot.position.copy(player.position).y += CAM_HEIGHT;
@@ -196,6 +204,189 @@ export function gameScreen() {
   let pitch = START_PITCH;
 
   let leaving = false;
+  let buildMode = false;
+  let buildZoom = 24;
+  const buildCenter = new THREE.Vector3(player.position.x, 0, player.position.z);
+  const buildWalls = [];
+  const buildRaycaster = new THREE.Raycaster();
+  const buildGround = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+  const buildPointer = new THREE.Vector2();
+  let wallStart = null;
+  let wallPreview = null;
+  let wallHeight = 2.8;
+  let buildPointerId = null;
+
+  const buildGrid = new THREE.GridHelper(120, 120, 0x7ea896, 0xc7d8cb);
+  buildGrid.position.y = 0.035;
+  buildGrid.material.transparent = true;
+  buildGrid.material.opacity = 0.62;
+  buildGrid.visible = false;
+  scene.add(buildGrid);
+
+  const buildPanel = el('div', 'build-panel', { display: 'none' });
+  const buildHeading = el('div', 'build-heading');
+  buildHeading.append(label('Construire', 36, C.TEXT, 'display'));
+  const closeBuild = el('button', 'build-close');
+  closeBuild.type = 'button';
+  closeBuild.setAttribute('aria-label', 'Quitter le mode construction');
+  closeBuild.textContent = '×';
+  buildHeading.appendChild(closeBuild);
+  const buildHelp = el('div', 'build-help');
+  buildHelp.textContent = 'Fais glisser sur la grille pour tracer un mur';
+  const heightRow = el('label', 'build-height-row');
+  const heightText = el('span', 'build-height-label');
+  heightText.textContent = 'Hauteur';
+  const heightInput = el('input', 'build-height-input');
+  heightInput.type = 'range';
+  heightInput.min = '1';
+  heightInput.max = '6';
+  heightInput.step = '0.2';
+  heightInput.value = String(wallHeight);
+  heightInput.setAttribute('aria-label', 'Hauteur des murs');
+  const heightValue = el('span', 'build-height-value');
+  heightValue.textContent = `${wallHeight.toFixed(1)} m`;
+  heightRow.append(heightText, heightInput, heightValue);
+  const buildControls = el('div', 'build-controls');
+  const panControls = el('div', 'build-pan');
+  const panButtons = [['↑', 0, -1], ['←', -1, 0], ['↓', 0, 1], ['→', 1, 0]];
+  for (const [text, x, z] of panButtons) {
+    const button = el('button', 'build-control-button', {}, text);
+    button.setAttribute('aria-label', `Déplacer la vue ${text}`);
+    button.addEventListener('click', () => { buildCenter.x += x * buildZoom * 0.22; buildCenter.z += z * buildZoom * 0.22; updateBuildCamera(); });
+    panControls.appendChild(button);
+  }
+  const zoomControls = el('div', 'build-zoom');
+  for (const [text, factor] of [['−', 1.2], ['+', 0.83]]) {
+    const button = el('button', 'build-control-button', {}, text);
+    button.setAttribute('aria-label', text === '+' ? 'Zoom avant' : 'Zoom arrière');
+    button.addEventListener('click', () => { buildZoom = THREE.MathUtils.clamp(buildZoom * factor, 10, 70); updateBuildCamera(); });
+    zoomControls.appendChild(button);
+  }
+  buildControls.append(panControls, zoomControls);
+  buildPanel.append(buildHeading, buildHelp, heightRow, buildControls);
+  root.appendChild(buildPanel);
+
+  function updateBuildCamera() {
+    const rect = canvas.getBoundingClientRect();
+    const aspect = rect.width / Math.max(1, rect.height);
+    buildCamera.left = -buildZoom * aspect / 2;
+    buildCamera.right = buildZoom * aspect / 2;
+    buildCamera.top = buildZoom / 2;
+    buildCamera.bottom = -buildZoom / 2;
+    buildCamera.near = 0.1;
+    buildCamera.far = 1500;
+    buildCamera.position.set(buildCenter.x, buildZoom * 1.7, buildCenter.z);
+    buildCamera.lookAt(buildCenter.x, 0, buildCenter.z);
+    buildCamera.updateProjectionMatrix();
+    buildCamera.updateMatrixWorld(true);
+  }
+
+  function buildWorldPoint(event) {
+    const rect = canvas.getBoundingClientRect();
+    buildPointer.set(((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1);
+    buildRaycaster.setFromCamera(buildPointer, buildCamera);
+    const point = new THREE.Vector3();
+    if (!buildRaycaster.ray.intersectPlane(buildGround, point)) return null;
+    return new THREE.Vector3(Math.round(point.x), 0.08, Math.round(point.z));
+  }
+
+  function addWall(a, b, height, saved = true) {
+    const dx = b.x - a.x;
+    const dz = b.z - a.z;
+    const length = Math.hypot(dx, dz);
+    if (length < 0.75) return null;
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(length, height, 0.22), new THREE.MeshStandardMaterial({ color: 0xd5a77c, roughness: 0.82 }));
+    mesh.position.set((a.x + b.x) / 2, height / 2 + 0.08, (a.z + b.z) / 2);
+    mesh.rotation.y = -Math.atan2(dz, dx);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    mesh.userData.wall = { a: { x: a.x, z: a.z }, b: { x: b.x, z: b.z }, height };
+    scene.add(mesh);
+    buildWalls.push(mesh);
+    if (saved) saveData({ walls: buildWalls.map((wall) => wall.userData.wall) });
+    return mesh;
+  }
+
+  function setBuildMode(enabled) {
+    if (buildMode === enabled || leaving) return;
+    buildMode = enabled;
+    if (enabled) {
+      if (inventory.isOpen()) inventory.close();
+      touch.reset();
+      keys.clear();
+      camera = buildCamera;
+      buildGrid.visible = true;
+      buildPanel.style.display = 'flex';
+      bagButton.style.display = 'none';
+      actionButton.style.display = 'none';
+      progressPill.style.display = 'none';
+      hint.style.display = 'none';
+      buildButton.style.display = 'none';
+      updateBuildCamera();
+    } else {
+      camera = playCamera;
+      buildGrid.visible = false;
+      buildPanel.style.display = 'none';
+      bagButton.style.display = 'flex';
+      actionButton.style.display = equipped ? 'flex' : 'none';
+      progressPill.style.display = 'flex';
+      hint.style.display = '';
+      buildButton.style.display = 'flex';
+      wallStart = null;
+      buildPointerId = null;
+      if (wallPreview) { scene.remove(wallPreview); wallPreview.geometry.dispose(); wallPreview.material.dispose(); wallPreview = null; }
+    }
+  }
+
+  for (const wall of Array.isArray(data.walls) ? data.walls : []) {
+    if (wall && wall.a && wall.b && Number.isFinite(wall.height)) addWall({ x: wall.a.x, z: wall.a.z }, { x: wall.b.x, z: wall.b.z }, THREE.MathUtils.clamp(wall.height, 1, 6), false);
+  }
+  buildButton.addEventListener('click', () => setBuildMode(true));
+  closeBuild.addEventListener('click', () => setBuildMode(false));
+  heightInput.addEventListener('input', () => { wallHeight = Number(heightInput.value); heightValue.textContent = `${wallHeight.toFixed(1)} m`; });
+
+  canvas.addEventListener('pointerdown', (event) => {
+    if (!buildMode || buildPointerId !== null) return;
+    const point = buildWorldPoint(event);
+    if (!point) return;
+    buildPointerId = event.pointerId;
+    wallStart = point;
+    canvas.setPointerCapture(event.pointerId);
+    event.preventDefault();
+  });
+  canvas.addEventListener('pointermove', (event) => {
+    if (!buildMode || buildPointerId !== event.pointerId || !wallStart) return;
+    const end = buildWorldPoint(event);
+    if (!end) return;
+    if (wallPreview) { scene.remove(wallPreview); wallPreview.geometry.dispose(); wallPreview.material.dispose(); }
+    const dx = end.x - wallStart.x;
+    const dz = end.z - wallStart.z;
+    const length = Math.max(0.2, Math.hypot(dx, dz));
+    wallPreview = new THREE.Mesh(new THREE.BoxGeometry(length, wallHeight, 0.22), new THREE.MeshStandardMaterial({ color: 0x66b99a, transparent: true, opacity: 0.62 }));
+    wallPreview.position.set((wallStart.x + end.x) / 2, wallHeight / 2 + 0.08, (wallStart.z + end.z) / 2);
+    wallPreview.rotation.y = -Math.atan2(dz, dx);
+    scene.add(wallPreview);
+  });
+  canvas.addEventListener('pointerup', (event) => {
+    if (!buildMode || buildPointerId !== event.pointerId) return;
+    const end = buildWorldPoint(event);
+    if (end && wallStart) addWall(wallStart, end, wallHeight);
+    buildPointerId = null;
+    wallStart = null;
+    if (wallPreview) { scene.remove(wallPreview); wallPreview.geometry.dispose(); wallPreview.material.dispose(); wallPreview = null; }
+  });
+  canvas.addEventListener('pointercancel', () => {
+    buildPointerId = null;
+    wallStart = null;
+    if (wallPreview) { scene.remove(wallPreview); wallPreview.geometry.dispose(); wallPreview.material.dispose(); wallPreview = null; }
+  });
+  canvas.addEventListener('wheel', (event) => {
+    if (!buildMode) return;
+    buildZoom = THREE.MathUtils.clamp(buildZoom * (event.deltaY > 0 ? 1.12 : 0.89), 10, 70);
+    updateBuildCamera();
+    event.preventDefault();
+  }, { passive: false });
+  closeBuild.addEventListener('keydown', (event) => { if (event.key === 'Escape') setBuildMode(false); });
 
   // --- Commandes : joystick à gauche, caméra à droite, clavier --------------------
   const touchLayer = el('div', '', { position: 'absolute', inset: '0', pointerEvents: 'none' });
@@ -206,6 +397,7 @@ export function gameScreen() {
     if (e.type === 'keydown') keys.add(e.code); else keys.delete(e.code);
     if (MOVE_KEYS.has(e.code) || e.code === 'Tab') e.preventDefault(); // pas de défilement ni de changement de focus
     if (e.type !== 'keydown' || e.repeat || leaving) return;
+    if (buildMode) { if (e.code === 'Escape') setBuildMode(false); return; }
     if (e.code === 'KeyI' || e.code === 'Tab') { toggleInventory(); return; }
     if (inventory.isOpen()) return;
     if (e.code === 'KeyF' || e.code === 'Space') trySwing();
@@ -359,15 +551,15 @@ export function gameScreen() {
     width = w;
     height = h;
     renderer.setSize(w, h, false);
-    camera.aspect = w / h;
-    camera.updateProjectionMatrix();
+    if (camera.isPerspectiveCamera) { camera.aspect = w / h; camera.updateProjectionMatrix(); }
+    else updateBuildCamera();
     return true;
   }
 
   /** Caméra (glisser à droite ou touches A / E) puis déplacement (joystick + ZQSD / flèches). */
   function updatePlayer(delta) {
     const look = touch.consumeLook();
-    if (inventory.isOpen()) { look.x = 0; look.y = 0; keys.clear(); }
+    if (inventory.isOpen() || buildMode) { look.x = 0; look.y = 0; keys.clear(); }
     yaw -= look.x * LOOK_SENS;
     pitch = THREE.MathUtils.clamp(pitch + look.y * LOOK_SENS, PITCH_MIN, PITCH_MAX);
     if (keys.has('KeyQ')) yaw += KEY_LOOK_SPEED * delta;
@@ -383,7 +575,7 @@ export function gameScreen() {
     const len = Math.hypot(vx, vy);
     if (len > 1) { vx /= len; vy /= len; }
     let amount = Math.min(1, len);
-    if (amount < DEADZONE || !model || swingBusy || inventory.isOpen()) amount = 0;
+    if (amount < DEADZONE || !model || swingBusy || inventory.isOpen() || buildMode) amount = 0;
     if (amount > 0) {
       // « Haut » sur le joystick = tout droit devant la caméra, quelle que soit son orientation.
       const dx = -Math.sin(yaw) * vy + Math.cos(yaw) * vx;
@@ -405,6 +597,11 @@ export function gameScreen() {
   const camDir = new THREE.Vector3();
   /** Caméra à la troisième personne : suit le joueur en douceur et se rapproche si un arbre ou un caillou la gêne. */
   function updateCamera(delta) {
+    if (buildMode) {
+      updateBuildCamera();
+      env.update(camera, buildCenter, new THREE.Vector3(0, 0, -1));
+      return;
+    }
     const target = player.position.clone();
     target.y += CAM_HEIGHT;
     pivot.position.lerp(target, 1 - Math.exp(-9 * delta));
@@ -476,7 +673,7 @@ export function gameScreen() {
   function leave() {
     if (leaving) return;
     leaving = true;
-    saveData({ items, equipped, dug: land.getDug(), lawn: land.getLawn(), removedDecor: land.getRemovedDecor() });
+    saveData({ items, equipped, dug: land.getDug(), lawn: land.getLawn(), removedDecor: land.getRemovedDecor(), walls: buildWalls.map((wall) => wall.userData.wall) });
     audio.stopAmbience();
     goto('play_menu');
   }
@@ -487,7 +684,7 @@ export function gameScreen() {
       cancelAnimationFrame(raf);
       raf = 0;
       touch.reset();
-      saveData({ items, equipped, dug: land.getDug(), lawn: land.getLawn(), removedDecor: land.getRemovedDecor() });
+      saveData({ items, equipped, dug: land.getDug(), lawn: land.getLawn(), removedDecor: land.getRemovedDecor(), walls: buildWalls.map((wall) => wall.userData.wall) });
     } else if (alive && !raf) {
       last = performance.now();
       raf = requestAnimationFrame(render);
@@ -498,7 +695,7 @@ export function gameScreen() {
   return {
     root,
     ready,
-    onBack: () => (inventory.isOpen() ? inventory.close() : leave()),
+    onBack: () => (buildMode ? setBuildMode(false) : inventory.isOpen() ? inventory.close() : leave()),
     destroy() {
       alive = false;
       cancelAnimationFrame(raf);
@@ -508,6 +705,10 @@ export function gameScreen() {
       document.removeEventListener('visibilitychange', onVisibility);
       touch.destroy();
       audio.stopAmbience();
+      buildGrid.geometry.dispose();
+      buildGrid.material.dispose();
+      for (const wall of buildWalls) { scene.remove(wall); wall.geometry.dispose(); wall.material.dispose(); }
+      if (wallPreview) { wallPreview.geometry.dispose(); wallPreview.material.dispose(); }
       effects.dispose();
       model?.dispose();
       land.dispose();

@@ -43,6 +43,7 @@ const STEEL_D = '#7C8C98';
 const handle = (a, b) => seg(a, b, INK, 0.15) + seg(a, b, WOOD, 0.09) + seg(a, b, '#E2B27E', 0.025, 0.9);
 
 const ICONS = {
+  house: (color) => `<path d="M13 48 L50 17 L87 48 V84 H59 V61 H41 V84 H13 Z" fill="${color}" stroke="${color}" stroke-width="6" stroke-linejoin="round"/><path d="M8 49 L50 13 L92 49" fill="none" stroke="${color}" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>`,
   play: (color) => {
     const pts = P([[-0.26, -0.36], [0.4, 0], [-0.26, 0.36]]);
     return `<polygon points="${pts}" fill="${color}" stroke="${color}" stroke-width="10" stroke-linejoin="round"/>`;

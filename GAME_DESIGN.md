@@ -8,9 +8,22 @@ Tu plaques tout pour t'installer sur un terrain pas cher au bord d'une route, fa
 
 ## Inspirations
 
-- **Les Sims (inspiration principale).** Le jeu doit y ressembler : un personnage qu'on crée, une maison qu'on construit et aménage, une vie à organiser, un mode construction vu de dessus avec une grille.
-- **Animal Crossing (ambiance).** Le côté cosy et doux : outils en main, récolte, jardin, couleurs pastel, petit village.
-- Le jeu est **plus axé Sims** qu'Animal Crossing.
+- **Les Sims** : un personnage qu'on crée, une maison qu'on construit et aménage, une vie à organiser (besoins, humeur), mode construction vu de dessus.
+- **Coral Island** : la vie à la ferme et au village : défricher, cultiver, récolter, se faire des relations avec les habitants, les saisons.
+- **Le jeu est un mélange des deux** : la vie et la maison des Sims, dans le cadre et le rythme de Coral Island.
+- Ancienne référence : Animal Crossing, pour l'ambiance douce uniquement.
+
+## Style visuel visé
+
+- Plutôt **réaliste, proche des Sims 4** : proportions crédibles, textures soignées, lumière chaude, ombres douces.
+- À savoir : le jeu tourne dans un navigateur sur téléphone, avec des formes dessinées par le code. Pour approcher ce rendu, il faut surtout de **vrais modèles 3D et de vraies textures**, pas plus de code. C'est la priorité n° 1 avant d'ajouter des fonctions.
+- L'interface (menus, boutons) plaît déjà : on la garde.
+
+## Piliers du jeu
+
+1. **Le terrain** : défricher, labourer, planter, le voir évoluer.
+2. **La maison** : construire, aménager, la rendre belle (cœur des Sims).
+3. **La vie** : un personnage avec des besoins et des journées, un village avec des habitants.
 
 ## Écarts assumés par rapport aux Sims
 
